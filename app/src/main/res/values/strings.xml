@@ -1582,4 +1582,5 @@
     <string name="crossfade_title">Crossfade</string>
     <string name="crossfade_description">Blend the end of the current song with the beginning of the next.</string>
     <string name="crossfade_timer_note">Sleep timers keep exact track boundaries. Slow connections may use a normal transition.</string>
+    <string name="song_lyrics_timing">Sync this song</string>
 </resources>

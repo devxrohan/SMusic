@@ -171,8 +171,7 @@ fun LyricsV2(
 
     // ── Preferences ──
     val reduceLyricsMotion by rememberPreference(com.devxrohan.smusic.constants.DisableAnimationsKey, false)
-    val lyricsOffsetMs by rememberPreference(com.devxrohan.smusic.constants.LyricsOffsetMsKey, 0f)
-    val syncOffsetMs = com.devxrohan.smusic.lyrics.LyricsUtils.syncOffsetMillis(lyricsOffsetMs)
+    val syncOffsetMs = com.devxrohan.smusic.lyrics.rememberEffectiveLyricsOffset(mediaMetadata?.id)
     val lyricsAlignment by rememberPreference(com.devxrohan.smusic.constants.LyricsAlignmentKey, "AUTO")
     val (lyricsScroll) = rememberPreference(LyricsScrollKey, defaultValue = true)
     val (lyricsTextSize) = rememberPreference(LyricsTextSizeKey, defaultValue = 26f)

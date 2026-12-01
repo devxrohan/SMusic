@@ -184,8 +184,7 @@ fun SpotifyLyrics(
             }
         }
     }
-    val lyricsOffsetMs by com.devxrohan.smusic.utils.rememberPreference(com.devxrohan.smusic.constants.LyricsOffsetMsKey, 0f)
-    val syncOffsetMs = LyricsUtils.syncOffsetMillis(lyricsOffsetMs)
+    val syncOffsetMs = com.devxrohan.smusic.lyrics.rememberEffectiveLyricsOffset(mediaMetadata?.id)
     val activeLineIndex = remember(lines, position, syncOffsetMs) {
         if (lines.isEmpty()) 0
         else SMusicLyricsUtils.findCurrentLineIndex(lines, position - syncOffsetMs).coerceAtLeast(0)

@@ -102,6 +102,8 @@ fun LyricsMenu(
     val resources = LocalResources.current
     val database = LocalDatabase.current
     val coroutineScope = rememberCoroutineScope()
+    var timingTrack by remember { mutableStateOf<MediaMetadata?>(null) }
+    timingTrack?.let { track -> SongLyricsTimingDialog(track) { timingTrack = null } }
 
     // AI translation (Google / Puter / Custom need no API key)
     val openRouterApiKey by rememberPreference(OpenRouterApiKey, "")
@@ -861,6 +863,9 @@ fun LyricsMenu(
             title = R.string.edit,
         ) {
             showEditDialog = true
+        }
+        GridMenuItem(icon = R.drawable.lyrics, title = R.string.song_lyrics_timing) {
+            timingTrack = mediaMetadataProvider()
         }
         GridMenuItem(
             icon = R.drawable.cached,

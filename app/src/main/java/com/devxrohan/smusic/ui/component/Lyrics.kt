@@ -188,8 +188,6 @@ fun Lyrics(
     val isFullscreen = onNavigateBack != null
     val sliderStyle by rememberEnumPreference(SliderStyleKey, SliderStyle.SLIM)
     val landscapeOffset = configuration.orientation == Configuration.ORIENTATION_LANDSCAPE
-    val lyricsOffsetMs by rememberPreference(com.devxrohan.smusic.constants.LyricsOffsetMsKey, 0f)
-    val syncOffsetMs = com.devxrohan.smusic.lyrics.LyricsUtils.syncOffsetMillis(lyricsOffsetMs)
     val lyricsInk = rememberLyricsInk()
     val lyricsSize by rememberPreference(com.devxrohan.smusic.constants.LyricsTextSizeKey, if (isFullscreen) 25f else 24f)
     val lyricsSpacing by rememberPreference(com.devxrohan.smusic.constants.LyricsLineSpacingKey, 1.3f)
@@ -216,6 +214,7 @@ fun Lyrics(
     val rotateBackground by rememberPreference(RotateBackgroundKey, defaultValue = false)
 
     val mediaMetadata by playerConnection.mediaMetadata.collectAsState()
+    val syncOffsetMs = com.devxrohan.smusic.lyrics.rememberEffectiveLyricsOffset(mediaMetadata?.id)
     val currentSongId = mediaMetadata?.id
 
     var currentLineIndex by remember { mutableIntStateOf(-1) }

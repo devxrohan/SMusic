@@ -210,8 +210,7 @@ internal fun ClassicLyricLineStrip(
     val lyricsEntity by playerConnection.currentLyrics.collectAsState(initial = null)
     val lyrics = lyricsEntity?.lyrics
     val isLoading = lyricsEntity == null
-    val lyricsOffsetMs by com.devxrohan.smusic.utils.rememberPreference(com.devxrohan.smusic.constants.LyricsOffsetMsKey, 0f)
-    val syncOffsetMs = com.devxrohan.smusic.lyrics.LyricsUtils.syncOffsetMillis(lyricsOffsetMs)
+    val syncOffsetMs = com.devxrohan.smusic.lyrics.rememberEffectiveLyricsOffset(mediaMetadata?.id)
 
     // Consume the shared lyrics stream; provider requests are owned by MusicService.
     LaunchedEffect(mediaMetadata?.id, lyricsEntity) {

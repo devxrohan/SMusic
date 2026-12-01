@@ -964,29 +964,30 @@ class MusicService :
         val isPermanentShuffle = dataStore.get(PermanentShuffleKey, false)
         player.shuffleModeEnabled = isPermanentShuffle
         val selectionSeed = (queue as? YouTubeQueue)?.selectionSeed ?: effectiveQueue.preloadItem
-        val resolveSelection = selectionSeed != null &&
-            dataStore.get(com.devxrohan.smusic.constants.PreferMusicOnlyKey, false)
-        val usePreload = resolveSelection || effectiveQueue.preloadItem != null
-        if (resolveSelection && selectionSeed != null) {
+        val selectedVideo = selectionSeed?.toMediaItem()?.takeIf {
+            dataStore.get(com.devxrohan.smusic.constants.PreferMusicOnlyKey, false) && musicOnlyResolver.canResolve(it)
+        }
+        val usePreload = selectedVideo != null || effectiveQueue.preloadItem != null
+        if (selectedVideo != null) {
             player.stop()
-            player.setMediaItem(selectionSeed.toMediaItem())
+            player.setMediaItem(selectedVideo)
             player.playWhenReady = playWhenReady
         }
-        if (usePreload && !resolveSelection) {
+        if (usePreload && selectedVideo == null) {
             player.setMediaItem(effectiveQueue.preloadItem!!.toMediaItem())
             player.prepare()
             player.playWhenReady = playWhenReady
         }
         queueLoadJob = scope.launch(SilentHandler) {
-            if (selectionSeed != null && resolveSelection) {
-                val audioSeed = musicOnlyResolver.resolve(selectionSeed.toMediaItem()).metadata
+            if (selectionSeed != null && selectedVideo != null) {
+                val audioSeed = musicOnlyResolver.resolve(selectedVideo).metadata
                 if (loadGeneration != queueLoadGeneration) return@launch
                 val selected = audioSeed?.takeIf {
                     dataStore.get(com.devxrohan.smusic.constants.PreferMusicOnlyKey, false)
                 } ?: selectionSeed
                 if (selected.id != selectionSeed.id) player.setMediaItem(selected.toMediaItem())
                 player.prepare()
-                if (audioSeed != null && audioSeed.id != selectionSeed.id &&
+                if (radioSeed != null && audioSeed != null && audioSeed.id != selectionSeed.id &&
                     dataStore.get(com.devxrohan.smusic.constants.PreferMusicOnlyKey, false)) {
                     effectiveQueue = com.devxrohan.smusic.playback.queues.PulseRadioQueue(audioSeed, pulseEngine, database, dataStore)
                     currentQueue = effectiveQueue
@@ -1000,7 +1001,7 @@ class MusicService :
                 val index = initialStatus.mediaItemIndex.coerceIn(initialStatus.items.indices)
                 val original = initialStatus.items[index]
                 val resolved = musicOnlyResolver.resolve(original)
-                if (dataStore.get(com.devxrohan.smusic.constants.PreferMusicOnlyKey, false))
+                if (resolved.mediaId != original.mediaId && dataStore.get(com.devxrohan.smusic.constants.PreferMusicOnlyKey, false))
                     initialStatus = initialStatus.copy(items = initialStatus.items.toMutableList().apply { set(index, resolved) })
             }
             if (loadGeneration != queueLoadGeneration || currentQueue !== effectiveQueue) return@launch
@@ -1010,7 +1011,9 @@ class MusicService :
             }
             if (initialStatus.items.isEmpty()) return@launch
             if (usePreload) {
-                val seedIndex = initialStatus.items.indexOfFirst { it.mediaId == player.currentMediaItem?.mediaId }
+                val currentId = player.currentMediaItem?.mediaId
+                val seedIndex = initialStatus.items.indexOfFirst { it.mediaId == currentId }.takeIf { it >= 0 }
+                    ?: initialStatus.items.indexOfFirst { it.mediaId == selectionSeed?.id }
                 player.addMediaItems(
                     0,
                     initialStatus.items.subList(0, seedIndex.coerceAtLeast(0))

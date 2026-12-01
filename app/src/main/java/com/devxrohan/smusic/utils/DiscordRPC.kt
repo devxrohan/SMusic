@@ -2,7 +2,7 @@ package com.devxrohan.smusic.utils
 
 import android.content.Context
 import com.devxrohan.smusic.R
-import com.devxrohan.smusic.db.entities.Song
+import com.devxrohan.smusic.models.MediaMetadata
 import com.devxrohan.smusic.discordrpc.rpc.DiscordRpcClient
 import com.devxrohan.smusic.discordrpc.rpc.RpcImage
 
@@ -13,24 +13,24 @@ class DiscordRPC(
 ) : DiscordRpcClient(token) {
 
     suspend fun updateSong(
-        song: Song,
+        song: MediaMetadata,
         currentPlaybackTimeMillis: Long,
         playbackSpeed: Float = 1.0f,
         useDetails: Boolean = false,
     ) = runCatching {
         val currentTime = System.currentTimeMillis()
-        val songUrl = "https://music.youtube.com/watch?v=${song.song.id}"
+        val songUrl = "https://music.youtube.com/watch?v=${song.id}"
 
         val adjustedPlaybackTime = (currentPlaybackTimeMillis / playbackSpeed).toLong()
         val calculatedStartTime = currentTime - adjustedPlaybackTime
 
         val songTitleWithRate = if (playbackSpeed != 1.0f) {
-            "${song.song.title} [${String.format("%.2fx", playbackSpeed)}]"
+            "${song.title} [${String.format("%.2fx", playbackSpeed)}]"
         } else {
-            song.song.title
+            song.title
         }
 
-        val remainingDuration = song.song.duration * 1000L - currentPlaybackTimeMillis
+        val remainingDuration = (song.duration * 1000L - currentPlaybackTimeMillis).coerceAtLeast(0L)
         val adjustedRemainingDuration = (remainingDuration / playbackSpeed).toLong()
 
         setActivity(
@@ -38,7 +38,7 @@ class DiscordRPC(
             details = songTitleWithRate,
             state = song.artists.joinToString { it.name },
             detailsUrl = songUrl,
-            largeImage = DiscordCoverUrl.forSong(song.song.id, song.song.thumbnailUrl)?.let { RpcImage.ExternalImage(it) },
+            largeImage = DiscordCoverUrl.forSong(song.id, song.thumbnailUrl)?.let { RpcImage.ExternalImage(it) },
             smallImage = null,
             largeText = song.album?.title,
             smallText = null,
@@ -50,7 +50,7 @@ class DiscordRPC(
             statusDisplayType = if (useDetails) StatusDisplayType.DETAILS else StatusDisplayType.STATE,
             since = currentTime,
             startTime = calculatedStartTime,
-            endTime = currentTime + adjustedRemainingDuration,
+            endTime = if (song.duration > 0) currentTime + adjustedRemainingDuration else null,
             applicationId = APPLICATION_ID,
         )
     }

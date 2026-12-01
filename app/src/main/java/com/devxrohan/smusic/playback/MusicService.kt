@@ -174,6 +174,7 @@ import kotlinx.coroutines.delay
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.SharingStarted
 import kotlinx.coroutines.flow.combine
+import kotlinx.coroutines.flow.collectLatest
 import kotlinx.coroutines.flow.debounce
 import kotlinx.coroutines.flow.distinctUntilChanged
 import kotlinx.coroutines.flow.distinctUntilChangedBy
@@ -391,8 +392,7 @@ class MusicService :
     private lateinit var musicOnlyQueue: MusicOnlyQueueController
     private val musicOnlyResolver by lazy { MusicOnlyResolver { id -> downloadCache.isCached(id, 0, 1) } }
     private var lastPlaybackSpeed = 1.0f
-    private var discordRpc: com.devxrohan.smusic.utils.DiscordRPC? = null
-    private var discordUpdateJob: kotlinx.coroutines.Job? = null
+    private val discordPlaybackRevision = MutableStateFlow(0L)
     private var mediaController: MediaController? = null
 
     val automixItems = MutableStateFlow<List<MediaItem>>(emptyList())
@@ -448,6 +448,7 @@ class MusicService :
                 preparedEffects = renderers
                 ExoPlayer.Builder(this).setMediaSourceFactory(sharedMediaSources)
                     .setRenderersFactory(renderers)
+                    .setWakeMode(C.WAKE_MODE_NETWORK)
                     .setAudioAttributes(player.audioAttributes, false).setHandleAudioBecomingNoisy(true).build().apply {
                         setAudioSessionId(player.audioSessionId)
                         skipSilenceEnabled = player.skipSilenceEnabled
@@ -565,57 +566,32 @@ class MusicService :
             updateNotification()
         }
 
-        // Own one Rich Presence client per service and disconnect when its token or toggle is removed.
         dataStore.data
             .map { it[com.devxrohan.smusic.constants.DiscordTokenKey] to (it[com.devxrohan.smusic.constants.EnableDiscordRPCKey] ?: true) }
-            .debounce(300)
             .distinctUntilChanged()
-            .collect(scope) { (token, enabled) ->
-                discordRpc?.closeRPC()
-                discordRpc = null
-                if (!token.isNullOrEmpty() && enabled) {
-                    discordRpc = com.devxrohan.smusic.utils.DiscordRPC(this, token)
-                    if (player.playbackState == Player.STATE_READY && player.playWhenReady) {
-                        currentSong.value?.let {
-                            discordRpc?.updateSong(
-                                it,
-                                player.currentPosition,
-                                player.playbackParameters.speed,
-                                dataStore.get(com.devxrohan.smusic.constants.DiscordUseDetailsKey, false),
-                            )
+            .collectLatest(scope) { (token, enabled) ->
+                if (token.isNullOrEmpty() || !enabled) return@collectLatest
+                val rpc = com.devxrohan.smusic.utils.DiscordRPC(this, token)
+                val details = dataStore.data
+                    .map { it[com.devxrohan.smusic.constants.DiscordUseDetailsKey] ?: false }
+                    .distinctUntilChanged()
+                try {
+                    combine(discordPlaybackRevision, details) { _, useDetails -> useDetails }
+                        .collectLatest { useDetails ->
+                            // Coalesce player events and cancel stale artwork lookups.
+                            delay(250)
+                            val active = player
+                            val track = active.currentMetadata
+                            if (track != null && active.playWhenReady && active.playbackState == Player.STATE_READY) {
+                                rpc.updateSong(track, active.currentPosition, active.playbackParameters.speed, useDetails)
+                            } else if (rpc.isRpcRunning()) {
+                                rpc.stopActivity()
+                            }
                         }
-                    }
+                } finally {
+                    rpc.closeRPC()
                 }
             }
-
-        dataStore.data
-            .map { it[com.devxrohan.smusic.constants.DiscordUseDetailsKey] ?: false }
-            .debounce(1000)
-            .distinctUntilChanged()
-            .collect(scope) { useDetails ->
-                if (player.playbackState == Player.STATE_READY && player.playWhenReady) {
-                    currentSong.value?.let { song ->
-                        discordUpdateJob?.cancel()
-                        discordUpdateJob = scope.launch {
-                            delay(1000)
-                            discordRpc?.updateSong(song, player.currentPosition, player.playbackParameters.speed, useDetails)
-                        }
-                    }
-                }
-            }
-
-        currentSong.debounce(500).collect(scope) { song ->
-            if (song != null && player.playbackState == Player.STATE_READY && player.playWhenReady) {
-                discordRpc?.updateSong(
-                    song,
-                    player.currentPosition,
-                    player.playbackParameters.speed,
-                    dataStore.get(com.devxrohan.smusic.constants.DiscordUseDetailsKey, false),
-                )
-            } else if (song == null) {
-                discordRpc?.stopActivity()
-            }
-        }
 
         // Start the shared lyrics request when playback changes, before a lyrics view subscribes.
         currentMediaMetadata
@@ -1826,6 +1802,8 @@ class MusicService :
         mediaItem: MediaItem?,
         reason: Int,
     ) {
+        currentMediaMetadata.value = mediaItem?.metadata
+        discordPlaybackRevision.value++
         mediaItem?.mediaId?.takeIf { it.isNotBlank() }?.let {
             queueHeardIds.add(it)
             if (queueHeardIds.size > 2048) queueHeardIds.remove(queueHeardIds.first())
@@ -1938,6 +1916,15 @@ class MusicService :
         player: Player,
         events: Player.Events,
     ) {
+        if (player === this.player && events.containsAny(
+                Player.EVENT_PLAYBACK_STATE_CHANGED,
+                Player.EVENT_PLAY_WHEN_READY_CHANGED,
+                Player.EVENT_PLAYBACK_PARAMETERS_CHANGED,
+                Player.EVENT_POSITION_DISCONTINUITY,
+            )
+        ) {
+            discordPlaybackRevision.value++
+        }
         if (events.containsAny(
                 Player.EVENT_PLAYBACK_STATE_CHANGED,
                 Player.EVENT_PLAY_WHEN_READY_CHANGED
@@ -2498,10 +2485,6 @@ class MusicService :
         if (instance === this) instance = null
         // Cancel service jobs before teardown so queue-save timers cannot outlive playback.
         scope.cancel()
-        if (discordRpc?.isRpcRunning() == true) {
-            discordRpc?.closeRPC()
-        }
-        discordRpc = null
         if (dataStore.get(PersistentQueueKey, true)) {
             saveQueueToDisk()
         }
@@ -2606,12 +2589,11 @@ class MusicService :
     }
 
     override fun onTaskRemoved(rootIntent: Intent?) {
-        super.onTaskRemoved(rootIntent)
-        // Persist shutdown state off the main thread while retaining service-owned coroutine
-        // cancellation.
         val stopOnTaskClear = dataStore.get(StopMusicOnTaskClearKey, false)
-        if (stopOnTaskClear || player.currentMediaItem == null) {
-            stopForegroundAndSelf()
+        when {
+            stopOnTaskClear || player.currentMediaItem == null -> stopForegroundAndSelf()
+            hasResumablePlayback() && player.playWhenReady -> overlapCrossfade.refresh()
+            else -> super.onTaskRemoved(rootIntent)
         }
     }
 

@@ -1,0 +1,79 @@
+name: Build signed Android APK
+
+on:
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+concurrency:
+  group: signed-android-release
+  cancel-in-progress: false
+
+jobs:
+  build:
+    if: github.ref == 'refs/heads/main'
+    runs-on: ubuntu-24.04
+    timeout-minutes: 40
+    steps:
+      - uses: actions/checkout@d23441a48e516b6c34aea4fa41551a30e30af803 # v6
+        with:
+          persist-credentials: false
+      - uses: actions/setup-java@b6effb05e454b25005698d916606bdc6ffcbf961 # v5
+        with:
+          distribution: temurin
+          java-version: '21'
+          cache: gradle
+      - name: Install Android build tools
+        run: sdkmanager 'platforms;android-36' 'build-tools;36.0.0'
+      - name: Prepare release configuration
+        shell: bash
+        env:
+          KEYSTORE: ${{ secrets.SMUSIC_RELEASE_KEYSTORE }}
+          SIGNING_PROPERTIES: ${{ secrets.SMUSIC_RELEASE_SIGNING_PROPERTIES }}
+          GOOGLE_SERVICES: ${{ secrets.SMUSIC_GOOGLE_SERVICES }}
+          APP_PROPERTIES: ${{ secrets.SMUSIC_RELEASE_APP_PROPERTIES }}
+        run: |
+          set -euo pipefail
+          umask 077
+          : "${KEYSTORE:?Missing release keystore}"
+          : "${SIGNING_PROPERTIES:?Missing signing properties}"
+          : "${GOOGLE_SERVICES:?Missing Firebase configuration}"
+          : "${APP_PROPERTIES:?Missing app properties}"
+          printf '%s' "$KEYSTORE" | base64 --decode > "$RUNNER_TEMP/smusic-release.jks"
+          printf '%s' "$SIGNING_PROPERTIES" | base64 --decode > keystore.properties
+          printf '\nstoreFile=%s\n' "$RUNNER_TEMP/smusic-release.jks" >> keystore.properties
+          printf '%s' "$GOOGLE_SERVICES" | base64 --decode > app/google-services.json
+          printf '%s' "$APP_PROPERTIES" | base64 --decode > local.properties
+      - name: Build release APK
+        env:
+          GRADLE_OPTS: -Dorg.gradle.daemon=false
+        run: bash ./gradlew :app:assembleRelease --max-workers=2 '-Dorg.gradle.jvmargs=-Xmx3g -XX:ActiveProcessorCount=2' -Pkotlin.compiler.execution.strategy=in-process --console=plain
+      - name: Verify release APK
+        shell: bash
+        env:
+          EXPECTED_CERT_SHA256: d3bb66c6bcd4a64a0b0a7dc0ef4c7f19e816053f18d6cfeee2f64cf9917e2ea1
+        run: |
+          set -euo pipefail
+          output=app/build/outputs/apk/release
+          apk="$(jq -er '.elements | select(length == 1) | .[0].outputFile' "$output/output-metadata.json")"
+          version="$(jq -er '.elements[0].versionName | select(test("^[0-9]+\\.[0-9]+\\.[0-9]+([.-][a-zA-Z0-9.-]+)?$"))' "$output/output-metadata.json")"
+          signer="$ANDROID_HOME/build-tools/36.0.0/apksigner"
+          certs="$("$signer" verify --print-certs "$output/$apk")"
+          fingerprint="$(awk -F ': ' '/^Signer #1 certificate SHA-256 digest:/{ print $2 }' <<< "$certs")"
+          if [[ "$fingerprint" != "$EXPECTED_CERT_SHA256" ]]; then
+            echo 'APK signing certificate differs from the published SMusic release.'
+            exit 1
+          fi
+          mkdir -p dist
+          cp "$output/$apk" "dist/SMusic-v$version.apk"
+          (cd dist && sha256sum -- *.apk > SHA256SUMS.txt)
+      - name: Remove local signing files
+        if: always()
+        run: rm -f -- "$RUNNER_TEMP/smusic-release.jks" keystore.properties local.properties app/google-services.json
+      - uses: actions/upload-artifact@b7c566a772e6b6bfb58ed0dc250532a479d7789f # v6
+        with:
+          name: SMusic-signed-release
+          path: dist/
+          if-no-files-found: error
+          retention-days: 7

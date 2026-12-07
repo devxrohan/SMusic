@@ -1,0 +1,6 @@
+<resources>
+    <style name="Theme.SMusic.Splash" parent="Theme.SMusic.Splash.Base">
+        <!-- Resolve the starting icon from the launcher activity. -->
+        <item name="android:windowSplashScreenAnimatedIcon">@null</item>
+    </style>
+</resources>

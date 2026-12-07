@@ -6,11 +6,31 @@
         <item name="android:navigationBarColor">@android:color/transparent</item>
     </style>
 
-    <style name="Theme.SMusic.Splash" parent="Theme.SplashScreen">
+    <style name="Theme.SMusic.Splash.Base" parent="Theme.SplashScreen">
         <item name="windowSplashScreenBackground">@color/smusic_black</item>
-        <item name="windowSplashScreenAnimatedIcon">@drawable/smusic_logo</item>
         <item name="windowSplashScreenIconBackgroundColor">@color/smusic_black</item>
         <item name="postSplashScreenTheme">@style/Theme.SMusic</item>
     </style>
 
+    <style name="Theme.SMusic.Splash" parent="Theme.SMusic.Splash.Base">
+        <item name="windowSplashScreenAnimatedIcon">@drawable/smusic_logo</item>
+    </style>
+    <style name="Theme.SMusic.Splash.RoseGlass" parent="Theme.SMusic.Splash.Base">
+        <item name="windowSplashScreenAnimatedIcon">@drawable/launcher_rose_glass</item>
+    </style>
+    <style name="Theme.SMusic.Splash.FrostGlass" parent="Theme.SMusic.Splash.Base">
+        <item name="windowSplashScreenAnimatedIcon">@drawable/launcher_frost_glass</item>
+    </style>
+    <style name="Theme.SMusic.Splash.ObsidianGlass" parent="Theme.SMusic.Splash.Base">
+        <item name="windowSplashScreenAnimatedIcon">@drawable/launcher_obsidian_glass</item>
+    </style>
+    <style name="Theme.SMusic.Splash.CyanNeon" parent="Theme.SMusic.Splash.Base">
+        <item name="windowSplashScreenAnimatedIcon">@drawable/launcher_cyan_neon</item>
+    </style>
+    <style name="Theme.SMusic.Splash.Ultraviolet" parent="Theme.SMusic.Splash.Base">
+        <item name="windowSplashScreenAnimatedIcon">@drawable/launcher_ultraviolet</item>
+    </style>
+    <style name="Theme.SMusic.Splash.StudioSilver" parent="Theme.SMusic.Splash.Base">
+        <item name="windowSplashScreenAnimatedIcon">@drawable/launcher_studio_silver</item>
+    </style>
 </resources>

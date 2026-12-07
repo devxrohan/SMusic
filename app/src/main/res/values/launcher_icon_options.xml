@@ -1,14 +1,46 @@
 <resources>
-    <string name="launcher_icon">Home screen icon</string>
-    <string name="launcher_icon_description">Seasonal designs or your own photo</string>
-    <string name="launcher_icon_help">Choose a seasonal design or photo to create a shortcut on your home screen.</string>
-    <string name="launcher_icon_photo">Use a photo</string>
+    <string name="launcher_icon">App icon</string>
+    <string name="launcher_icon_description">Original, glass, neon and metallic launcher icons</string>
+    <string name="launcher_icon_help">Choose the icon shown by your launcher. It may take a moment to update.</string>
+    <string name="launcher_icon_photo">Add a photo shortcut</string>
     <string name="launcher_icon_add_shortcut">Add shortcut</string>
-    <string name="launcher_icon_loading">Loading…</string>
-    <string name="launcher_icon_unsupported">Your launcher doesn’t support adding home screen shortcuts.</string>
-    <string name="launcher_icon_error">Couldn’t create the shortcut. Check your connection and try again.</string>
-    <string name="launcher_icon_winter">Winter</string>
-    <string name="launcher_icon_christmas">Christmas</string>
-    <string name="launcher_icon_summer">Summer</string>
-    <string name="launcher_icon_autumn">Autumn</string>
+    <string name="launcher_icon_unsupported">Your launcher doesnÃƒÆ’Ã‚Â¢ÃƒÂ¢Ã¢â‚¬Å¡Ã‚Â¬ÃƒÂ¢Ã¢â‚¬Å¾Ã‚Â¢t support adding home screen shortcuts.</string>
+    <string name="launcher_icon_error">CouldnÃƒÆ’Ã‚Â¢ÃƒÂ¢Ã¢â‚¬Å¡Ã‚Â¬ÃƒÂ¢Ã¢â‚¬Å¾Ã‚Â¢t create the shortcut. Check your connection and try again.</string>
+    <string name="launcher_submit_title">Submit an icon</string>
+    <string name="launcher_submit_help">Your design opens as a public GitHub issue draft. It can appear in the app icon gallery only after the SMusic developer reviews and approves it.</string>
+    <string name="launcher_submit_name">Icon name</string>
+    <string name="launcher_submit_username">GitHub username</string>
+    <string name="launcher_submit_username_error">Enter a valid GitHub username.</string>
+    <string name="launcher_submit_link">Direct artwork URL</string>
+    <string name="launcher_submit_link_placeholder">https://raw.githubusercontent.com/â€¦/icon.svg</string>
+    <string name="launcher_submit_preview">Icon preview</string>
+    <string name="launcher_submit_link_help">Use a direct public HTTPS link to an SVG, PNG, WebP or JPG.</string>
+    <string name="launcher_submit_issue_title">[Icon submission] %1$s</string>
+    <string name="launcher_submit_issue_body">## Icon design\n%1$s\n\n## GitHub username\n%2$s\n\n## Artwork link\n%3$s\n\n## Permission\nPlease confirm you created this artwork or have permission to share it for use in SMusic.</string>
+    <string name="launcher_submit_copy">Copy template</string>
+    <string name="launcher_submit_copied">Submission template copied.</string>
+    <string name="launcher_submit_open">Open GitHub</string>
+    <string name="launcher_submit_open_error">Could not open GitHub. You can copy the template instead.</string>
+    <string name="launcher_icon_original">Original</string>
+    <string name="launcher_icon_apply">Apply icon</string>
+    <string name="launcher_icon_active">Current icon</string>
+    <string name="launcher_icon_apply_error">Could not change the launcher icon.</string>
+    <string name="launcher_icon_rose_glass">Rose Glass</string>
+    <item type="mipmap" name="launcher_rose_glass">@drawable/launcher_rose_glass</item>
+    <color name="launcher_rose_glass_background">#58194A</color>
+    <string name="launcher_icon_frost_glass">Frost Glass</string>
+    <item type="mipmap" name="launcher_frost_glass">@drawable/launcher_frost_glass</item>
+    <color name="launcher_frost_glass_background">#5D7FAE</color>
+    <string name="launcher_icon_obsidian_glass">Obsidian Glass</string>
+    <item type="mipmap" name="launcher_obsidian_glass">@drawable/launcher_obsidian_glass</item>
+    <color name="launcher_obsidian_glass_background">#0C0B15</color>
+    <string name="launcher_icon_cyan_neon">Cyan Neon</string>
+    <item type="mipmap" name="launcher_cyan_neon">@drawable/launcher_cyan_neon</item>
+    <color name="launcher_cyan_neon_background">#030910</color>
+    <string name="launcher_icon_ultraviolet">Ultraviolet</string>
+    <item type="mipmap" name="launcher_ultraviolet">@drawable/launcher_ultraviolet</item>
+    <color name="launcher_ultraviolet_background">#0B0820</color>
+    <string name="launcher_icon_studio_silver">Studio Silver</string>
+    <item type="mipmap" name="launcher_studio_silver">@drawable/launcher_studio_silver</item>
+    <color name="launcher_studio_silver_background">#828C9B</color>
 </resources>

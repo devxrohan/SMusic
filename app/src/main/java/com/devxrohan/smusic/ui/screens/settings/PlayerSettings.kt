@@ -45,8 +45,6 @@ import androidx.navigation.NavController
 import com.devxrohan.smusic.LocalPlayerAwareWindowInsets
 import com.devxrohan.smusic.R
 import com.devxrohan.smusic.constants.AudioNormalizationKey
-import com.devxrohan.smusic.constants.AudioQuality
-import com.devxrohan.smusic.constants.AudioQualityKey
 import com.devxrohan.smusic.constants.AutoLoadMoreKey
 import com.devxrohan.smusic.constants.AutoSkipNextOnErrorKey
 import com.devxrohan.smusic.constants.PermanentShuffleKey
@@ -73,10 +71,6 @@ fun PlayerSettings(
     scrollBehavior: TopAppBarScrollBehavior,
 ) {
     val (touchHaptics, changeTouchHaptics) = rememberPreference(TouchHapticsEnabledKey, true)
-    val (audioQuality, onAudioQualityChange) = rememberEnumPreference(
-        AudioQualityKey,
-        defaultValue = AudioQuality.AUTO
-    )
     val (persistentQueue, onPersistentQueueChange) = rememberPreference(
         PersistentQueueKey,
         defaultValue = true
@@ -355,21 +349,7 @@ fun PlayerSettings(
                         onClick = { showInAppEqualizer = true },
                     )
                 },
-                {EnumListPreference(
-                    title = { Text(stringResource(R.string.audio_quality)) },
-                    icon = { Icon(painterResource(R.drawable.graphic_eq), null) },
-                    selectedValue = audioQuality,
-                    onValueSelected = onAudioQualityChange,
-                    valueText = {
-                        when (it) {
-                            AudioQuality.AUTO -> stringResource(R.string.audio_quality_auto)
-                            AudioQuality.MAX -> stringResource(R.string.audio_quality_max)
-                            AudioQuality.HIGH -> stringResource(R.string.audio_quality_high)
-                            AudioQuality.LOW -> stringResource(R.string.audio_quality_low)
-                        }
-                    }
-                )},
-
+                { NetworkAudioQualitySettings() },
                 { HapticFeedbackSettings(touchHaptics, changeTouchHaptics) },
                 { PlaybackTransitionSettings() },
 

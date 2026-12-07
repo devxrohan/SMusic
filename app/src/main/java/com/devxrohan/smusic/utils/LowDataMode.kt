@@ -23,13 +23,17 @@ fun Context.isLowDataModeActive(): Boolean =
     )
 
 fun Context.isLowDataModeActive(enabled: Boolean): Boolean {
-    if (!enabled) return false
-    val connectivityManager = getSystemService<ConnectivityManager>() ?: return false
-    val activeNetwork = connectivityManager.activeNetwork ?: return false
-    val capabilities = connectivityManager.getNetworkCapabilities(activeNetwork)
-    return connectivityManager.isActiveNetworkMetered ||
-        capabilities?.hasTransport(NetworkCapabilities.TRANSPORT_CELLULAR) == true
+    return enabled && getSystemService<ConnectivityManager>()?.usesMobileAudioProfile() == true
 }
+
+internal fun ConnectivityManager.usesMobileAudioProfile(): Boolean {
+    val network = activeNetwork ?: return false
+    return isActiveNetworkMetered ||
+        getNetworkCapabilities(network)?.hasTransport(NetworkCapabilities.TRANSPORT_CELLULAR) == true
+}
+
+internal const val LOW_DATA_STREAM_SUFFIX = "@data-saver"
+internal const val REFETCH_STREAM_SUFFIX = "@refetch"
 
 @Composable
 fun rememberLowDataModeActive(): Boolean {

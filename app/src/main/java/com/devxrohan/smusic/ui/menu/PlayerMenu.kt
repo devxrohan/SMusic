@@ -180,6 +180,8 @@ fun PlayerMenu(
     val context = LocalContext.current
     val database = LocalDatabase.current
     val playerConnection = LocalPlayerConnection.current ?: return
+    val artworkVideoId by playerConnection.artworkVideoId.collectAsState()
+    var refetching by remember(mediaMetadata.id) { mutableStateOf(false) }
     val sleepTimer = playerConnection.service.sleepTimer
     var showSleepTimerDialog by rememberSaveable { mutableStateOf(false) }
     if (showSleepTimerDialog) {
@@ -500,6 +502,19 @@ fun PlayerMenu(
                 database.transaction { insert(mediaMetadata) }
             }
         }
+                    if (mediaMetadata.musicVideoType in setOf("MUSIC_VIDEO_TYPE_OMV", "MUSIC_VIDEO_TYPE_UGC")) {
+                        item {
+                            androidx.compose.material3.ListItem(
+                                headlineContent = { Text(if (artworkVideoId == mediaMetadata.id) "Show artwork" else "Show music video") },
+                                leadingContent = { Icon(painterResource(R.drawable.slow_motion_video), null) },
+                                modifier = Modifier.clickable {
+                                    playerConnection.artworkVideoId.value =
+                                        if (artworkVideoId == mediaMetadata.id) null else mediaMetadata.id
+                                    onDismiss()
+                                },
+                            )
+                        }
+                    }
                     item {
                         androidx.compose.material3.ListItem(
                             headlineContent = { Text(stringResource(R.string.sleep_timer)) },
@@ -550,6 +565,30 @@ fun PlayerMenu(
                                 onDismiss()
                             }
                         )
+                    }
+
+                    if (mediaMetadata.id.matches(Regex("[A-Za-z0-9_-]{11}"))) {
+                        item {
+                            androidx.compose.material3.ListItem(
+                                headlineContent = { Text(if (refetching) "Refetching…" else stringResource(R.string.refetch)) },
+                                leadingContent = { Icon(painterResource(R.drawable.sync), null) },
+                                colors = androidx.compose.material3.ListItemDefaults.colors(containerColor = Color.Transparent),
+                                modifier = Modifier.clickable(enabled = !refetching) {
+                                    refetching = true
+                                    coroutineScope.launch {
+                                        try {
+                                            val updated = playerConnection.service.refetchCurrentTrack(mediaMetadata.id)
+                                            Toast.makeText(context,
+                                                if (updated) "Reloading track" else "Could not reload track",
+                                                Toast.LENGTH_SHORT,
+                                            ).show()
+                                        } finally {
+                                            refetching = false
+                                        }
+                                    }
+                                },
+                            )
+                        }
                     }
 
                     if (artists.isNotEmpty()) {

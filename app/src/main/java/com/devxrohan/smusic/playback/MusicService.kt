@@ -111,6 +111,8 @@ import com.devxrohan.smusic.constants.AudioStudioVirtualizerKey
 import com.devxrohan.smusic.constants.AudioStudioReverbKey
 import com.devxrohan.smusic.constants.AudioStudioEnabledKey
 import com.devxrohan.smusic.constants.HideExplicitKey
+import com.devxrohan.smusic.constants.LowDataModeKey
+import com.devxrohan.smusic.constants.SponsorBlockEnabledKey
 import com.devxrohan.smusic.constants.HistoryDuration
 import com.devxrohan.smusic.constants.MediaSessionConstants.CommandToggleLike
 import com.devxrohan.smusic.constants.MediaSessionConstants.CommandToggleRepeatMode
@@ -152,6 +154,10 @@ import com.devxrohan.smusic.utils.NetworkConnectivityObserver
 import com.devxrohan.smusic.utils.YTPlayerUtils
 import com.devxrohan.smusic.utils.isYouTubeAccountWriteBackAllowed
 import com.devxrohan.smusic.utils.isLowDataModeActive
+import com.devxrohan.smusic.utils.usesMobileAudioProfile
+import com.devxrohan.smusic.utils.LOW_DATA_STREAM_SUFFIX
+import com.devxrohan.smusic.utils.REFETCH_STREAM_SUFFIX
+import com.devxrohan.smusic.utils.refetchTrackMetadata
 import com.devxrohan.smusic.utils.dataStore
 import com.devxrohan.smusic.utils.enumPreference
 import com.devxrohan.smusic.utils.get
@@ -160,7 +166,9 @@ import com.devxrohan.smusic.utils.initializeCache
 import com.devxrohan.smusic.utils.reportException
 import com.google.common.util.concurrent.MoreExecutors
 import dagger.hilt.android.AndroidEntryPoint
+import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.CoroutineScope
+import kotlinx.coroutines.CoroutineStart
 import kotlinx.coroutines.async
 import kotlinx.coroutines.sync.Mutex
 import kotlinx.coroutines.sync.withLock
@@ -224,32 +232,14 @@ class MusicService :
     private suspend fun ensureLyricsCacheVersion() = lyricsCacheVersionMutex.withLock {
         val version = dataStore.data.first()[LyricsCacheEngineVersionKey] ?: 0
         if (version < 3) {
-            database.query { clearLyricsCache() }
+            database.withTransaction { clearLyricsCache() }
             dataStore.edit { it[LyricsCacheEngineVersionKey] = 3 }
         }
     }
 
     suspend fun ensureLyricsFetched(mediaMetadata: com.devxrohan.smusic.models.MediaMetadata) {
         ensureLyricsCacheVersion()
-        if (database.lyrics(mediaMetadata.id).first() != null) return
-        val deferred = lyricsFetchInFlight.getOrPut(mediaMetadata.id) {
-            scope.async {
-                val lyrics = runCatching { lyricsHelper.getLyrics(mediaMetadata) }.getOrNull()
-                    ?.takeUnless { it.isBlank() }
-                    ?: com.devxrohan.smusic.db.entities.LyricsEntity.LYRICS_NOT_FOUND
-                runCatching {
-                    database.query {
-                        upsert(LyricsEntity(id = mediaMetadata.id, lyrics = lyrics))
-                    }
-                }
-                Unit
-            }
-        }
-        try {
-            deferred.await()
-        } finally {
-            lyricsFetchInFlight.remove(mediaMetadata.id, deferred)
-        }
+        fetchLyricsOnce(mediaMetadata)
     }
 
     /** Fetches a specifically requested provider without reusing the automatic provider-selection result. */
@@ -258,29 +248,52 @@ class MusicService :
         provider: com.devxrohan.smusic.constants.PreferredLyricsProvider? = null,
     ) {
         ensureLyricsCacheVersion()
-        lyricsFetchInFlight.remove(mediaMetadata.id)
-        val deferred = lyricsFetchInFlight.getOrPut(mediaMetadata.id) {
-            scope.async {
-                val lyrics = runCatching { lyricsHelper.getLyrics(mediaMetadata, provider) }.getOrNull()
-                    ?.takeUnless { it.isBlank() }
-                    ?: com.devxrohan.smusic.db.entities.LyricsEntity.LYRICS_NOT_FOUND
-                runCatching {
-                    database.query {
-                        upsert(LyricsEntity(id = mediaMetadata.id, lyrics = lyrics))
+        fetchLyricsOnce(mediaMetadata, provider, force = true)
+    }
+
+    private suspend fun fetchLyricsOnce(
+        mediaMetadata: com.devxrohan.smusic.models.MediaMetadata,
+        provider: com.devxrohan.smusic.constants.PreferredLyricsProvider? = null,
+        force: Boolean = false,
+    ) {
+        val id = mediaMetadata.id
+        val deferred = lyricsFetchInFlight.compute(id) { _, existing ->
+            if (!force && existing != null) return@compute existing
+            scope.async(start = CoroutineStart.LAZY) {
+                try {
+                    if (force) {
+                        existing?.join()
+                    } else if (database.getLyrics(id) != null) {
+                        return@async
                     }
+                    val lyrics = try {
+                        lyricsHelper.getLyrics(mediaMetadata, provider)
+                    } catch (cancelled: CancellationException) {
+                        throw cancelled
+                    } catch (_: Exception) {
+                        null
+                    }
+                    val entry = LyricsEntity(id, lyrics?.takeUnless(String::isBlank) ?: LyricsEntity.LYRICS_NOT_FOUND)
+                    database.withTransaction { upsert(entry) }
+                } catch (cancelled: CancellationException) {
+                    throw cancelled
+                } catch (failure: Exception) {
+                    Timber.tag(TAG).w(failure, "Could not cache lyrics")
                 }
-                Unit
             }
-        }
-        try {
-            deferred.await()
-        } finally {
-            lyricsFetchInFlight.remove(mediaMetadata.id, deferred)
-        }
+        } ?: return
+        deferred.invokeOnCompletion { lyricsFetchInFlight.remove(id, deferred) }
+        deferred.await()
     }
 
     @Inject
     lateinit var mediaLibrarySessionCallback: MediaLibrarySessionCallback
+
+    @Inject
+    lateinit var spotifyArtworkAccount: com.devxrohan.smusic.spotify.SpotifyLibraryRepository
+
+    @Inject
+    lateinit var spotifyArtworkWebSession: com.devxrohan.smusic.spotify.SpotifyWebSession
 
     private lateinit var audioManager: AudioManager
     private var audioFocusRequest: Any? = null
@@ -389,6 +402,16 @@ class MusicService :
     private var audioBoostEnhancer: LoudnessEnhancer? = null
     private var audioBoostSessionId: Int = C.AUDIO_SESSION_ID_UNSET
     private lateinit var overlapCrossfade: OverlapCrossfade
+
+    private val sponsorSegmentSkipper by lazy { SponsorSegmentSkipper(scope) }
+
+    private fun updateSponsorSegments(reschedule: Boolean = false) {
+        if (!::player.isInitialized) return
+        val allowed = dataStore.get(SponsorBlockEnabledKey, true) &&
+            !isLowDataModeActive(dataStore.get(LowDataModeKey, false))
+        sponsorSegmentSkipper.update(player, allowed, reschedule)
+    }
+
     private lateinit var musicOnlyQueue: MusicOnlyQueueController
     private val musicOnlyResolver by lazy { MusicOnlyResolver { id -> downloadCache.isCached(id, 0, 1) } }
     private var lastPlaybackSpeed = 1.0f
@@ -477,16 +500,26 @@ class MusicService :
                 PlayerConnection.instance?.takeIf { it.service === this }?.onPlayerPromoted(previous)
                 musicOnlyQueue = MusicOnlyQueueController(incoming, scope,
                     enabled = { dataStore.get(com.devxrohan.smusic.constants.PreferMusicOnlyKey, false) },
-                    resolver = musicOnlyResolver)
+                    resolver = musicOnlyResolver, canReplaceCurrent = { queueLoadJob?.isActive != true })
                 incoming.addListener(musicOnlyQueue)
                 musicOnlyQueue.refresh()
                 onMediaItemTransition(incoming.currentMediaItem, Player.MEDIA_ITEM_TRANSITION_REASON_AUTO)
                 previous.release()
+                updateSponsorSegments()
             },
         )
         player.addListener(overlapCrossfade)
+        scope.launch {
+            dataStore.data.map { prefs ->
+                (prefs[SponsorBlockEnabledKey] ?: true) to (prefs[LowDataModeKey] ?: false)
+            }.distinctUntilChanged().collect { (enabled, lowData) ->
+                sponsorSegmentSkipper.update(
+                    player, enabled && !isLowDataModeActive(lowData),
+                )
+            }
+        }
         musicOnlyQueue = MusicOnlyQueueController(player, scope,
-            enabled = { dataStore.get(com.devxrohan.smusic.constants.PreferMusicOnlyKey, false) }, resolver = musicOnlyResolver)
+            enabled = { dataStore.get(com.devxrohan.smusic.constants.PreferMusicOnlyKey, false) }, resolver = musicOnlyResolver, canReplaceCurrent = { queueLoadJob?.isActive != true })
         player.addListener(musicOnlyQueue)
         loadAudioFxPreferences()
 
@@ -862,6 +895,8 @@ class MusicService :
         )
     }
 
+    private val relatedTrackRequests = java.util.concurrent.ConcurrentHashMap.newKeySet<String>()
+
     private suspend fun recoverSong(
         mediaId: String,
         playbackData: YTPlayerUtils.PlaybackData? = null
@@ -879,23 +914,26 @@ class MusicService :
             if (song == null) insert(mediaMetadata.copy(duration = duration))
             else if (song.song.duration == -1) update(song.song.copy(duration = duration))
         }
-        if (!database.hasRelatedSongs(mediaId)) {
+        if (!relatedTrackRequests.add(mediaId)) return
+        try {
+            if (database.hasRelatedSongs(mediaId)) return
             val relatedEndpoint =
                 YouTube.next(WatchEndpoint(videoId = mediaId)).getOrNull()?.relatedEndpoint
                     ?: return
             val relatedPage = YouTube.related(relatedEndpoint).getOrNull() ?: return
-            database.query {
-                relatedPage.songs
-                    .map(SongItem::toMediaMetadata)
-                    .onEach(::insert)
-                    .map {
-                        RelatedSongMap(
-                            songId = mediaId,
-                            relatedSongId = it.id
-                        )
-                    }
-                    .forEach(::insert)
+            database.withTransaction {
+                relatedPage.songs.forEach { item ->
+                    val track = item.toMediaMetadata()
+                    insert(track)
+                    insert(RelatedSongMap(songId = mediaId, relatedSongId = track.id))
+                }
             }
+        } catch (cancelled: CancellationException) {
+            throw cancelled
+        } catch (failure: Exception) {
+            Timber.tag(TAG).w(failure, "Could not cache related tracks")
+        } finally {
+            relatedTrackRequests.remove(mediaId)
         }
     }
 
@@ -906,13 +944,13 @@ class MusicService :
         queueSelectionJob?.cancel()
         val active = player
         val original = active.getMediaItemAt(index)
-        val previousIndex = active.currentMediaItemIndex
         queueSelectionJob = scope.launch {
             val key = com.devxrohan.smusic.constants.PreferMusicOnlyKey
             val answer = if (dataStore.get(key, false)) musicOnlyResolver.resolve(original) else original
-            if (player !== active || active.currentMediaItemIndex != previousIndex ||
-                index >= active.mediaItemCount || active.getMediaItemAt(index) !== original) return@launch
-            if (answer.mediaId != original.mediaId && dataStore.get(key, false)) {
+            if (player !== active || index >= active.mediaItemCount) return@launch
+            val queued = active.getMediaItemAt(index)
+            if (queued !== original && queued.mediaId != answer.mediaId) return@launch
+            if (queued === original && answer.mediaId != original.mediaId && dataStore.get(key, false)) {
                 active.replaceMediaItem(index, answer)
             }
             active.seekToDefaultPosition(index)
@@ -1809,7 +1847,7 @@ class MusicService :
             if (queueHeardIds.size > 2048) queueHeardIds.remove(queueHeardIds.first())
         }
         mediaItem?.metadata?.let { track ->
-            com.devxrohan.smusic.playback.queues.QueueContinuationPolicy.recordingKey(track.title, track.artists.map { it.name })?.let { key ->
+            com.devxrohan.smusic.playback.queues.QueueContinuationPolicy.recordingKey(track)?.let { key ->
                 queueHeardRecordings.add(key)
                 if (queueHeardRecordings.size > 2048) queueHeardRecordings.remove(queueHeardRecordings.first())
             }
@@ -1843,8 +1881,8 @@ class MusicService :
                         val occupied = if (dataStore.get(com.devxrohan.smusic.constants.AvoidQueueRepeatsKey, true))
                             queueHeardIds + (0 until player.mediaItemCount).map { player.getMediaItemAt(it).mediaId }
                             else emptySet()
-                        fun recording(item: MediaItem): String? = item.metadata?.let { track ->
-                            com.devxrohan.smusic.playback.queues.QueueContinuationPolicy.recordingKey(track.title, track.artists.map { it.name })
+                        fun recording(item: MediaItem): String? = item.metadata?.let {
+                            com.devxrohan.smusic.playback.queues.QueueContinuationPolicy.recordingKey(it)
                         }
                         val occupiedRecordings = if (dataStore.get(com.devxrohan.smusic.constants.AvoidQueueRepeatsKey, true))
                             queueHeardRecordings + (0 until player.mediaItemCount).mapNotNull { recording(player.getMediaItemAt(it)) }
@@ -1916,6 +1954,20 @@ class MusicService :
         player: Player,
         events: Player.Events,
     ) {
+        if (player === this.player && events.containsAny(
+                Player.EVENT_IS_PLAYING_CHANGED,
+                Player.EVENT_PLAY_WHEN_READY_CHANGED,
+                Player.EVENT_MEDIA_ITEM_TRANSITION,
+                Player.EVENT_POSITION_DISCONTINUITY,
+                Player.EVENT_PLAYBACK_PARAMETERS_CHANGED,
+            )
+        ) {
+            updateSponsorSegments(events.containsAny(
+                Player.EVENT_MEDIA_ITEM_TRANSITION,
+                Player.EVENT_POSITION_DISCONTINUITY,
+                Player.EVENT_PLAYBACK_PARAMETERS_CHANGED,
+            ))
+        }
         if (player === this.player && events.containsAny(
                 Player.EVENT_PLAYBACK_STATE_CHANGED,
                 Player.EVENT_PLAY_WHEN_READY_CHANGED,
@@ -2067,13 +2119,51 @@ class MusicService :
             ).setCacheWriteDataSinkFactory(null)
             .setFlags(FLAG_IGNORE_CACHE_ON_ERROR)
 
-    private fun createDataSourceFactory(): DataSource.Factory {
-        data class CachedSongUrl(
-            val url: String,
-            val expiresAt: Long,
-            val contentLength: Long?,
-        )
+    private data class CachedSongUrl(val url: String, val expiresAt: Long, val contentLength: Long?)
+    private val songUrlCache = java.util.concurrent.ConcurrentHashMap<String, CachedSongUrl>()
+    private val refetchMutex = Mutex()
 
+    internal suspend fun refetchCurrentTrack(id: String): Boolean = scope.async {
+        refetchMutex.withLock {
+            if (connectivityManager.activeNetwork == null) return@withLock false
+            val active = player
+            val original = active.currentMediaItem?.takeIf { it.mediaId == id } ?: return@withLock false
+            val metadata = withContext(Dispatchers.IO) {
+                kotlinx.coroutines.withTimeoutOrNull(4_000) { database.refetchTrackMetadata(id) }
+            }
+            if (player !== active || active.currentMediaItem !== original) return@withLock false
+            val index = active.currentMediaItemIndex
+            val position = if (active.playbackState == Player.STATE_ENDED) 0L else active.currentPosition.coerceAtLeast(0L)
+            val resume = active.playWhenReady
+            val newKey = id + REFETCH_STREAM_SUFFIX
+            active.stop()
+            withContext(Dispatchers.IO) {
+                YTPlayerUtils.invalidateCachedStreamUrls(id)
+                for (key in listOf(newKey, newKey + LOW_DATA_STREAM_SUFFIX)) {
+                    songUrlCache.remove(key)
+                    runCatching { playerCache.removeResource(key) }
+                        .onFailure { Timber.w(it, "Unable to clear temporary stream cache") }
+                }
+            }
+            if (player !== active || active.currentMediaItem !== original) return@withLock false
+            val refreshed = metadata?.let { fresh ->
+                fresh.copy(musicVideoType = fresh.musicVideoType ?: original.metadata?.musicVideoType)
+            }
+            val replacement = original.buildUpon().setCustomCacheKey(newKey).apply {
+                if (refreshed != null) {
+                    setTag(refreshed)
+                    setMediaMetadata(refreshed.toMediaItem().mediaMetadata)
+                }
+            }.build()
+            active.replaceMediaItem(index, replacement)
+            active.seekTo(index, position)
+            active.prepare()
+            active.playWhenReady = resume
+            true
+        }
+    }.await()
+
+    private fun createDataSourceFactory(): DataSource.Factory {
         fun DataSpec.withStreamUrl(url: String, contentLength: Long?): DataSpec {
             val resolved = withUri(url.toUri())
             if (resolved.length != C.LENGTH_UNSET.toLong()) return resolved
@@ -2093,43 +2183,56 @@ class MusicService :
             }
         }
 
-        val songUrlCache = java.util.concurrent.ConcurrentHashMap<String, CachedSongUrl>()
-        return ResolvingDataSource.Factory(createCacheDataSource()) { dataSpec ->
+        val activeDataSaver = android.util.LruCache<String, Boolean>(128)
+        return ResolvingDataSource.Factory(createCacheDataSource()) { incomingSpec ->
+            val dataSpec = incomingSpec
             if (dataSpec.uri.scheme == "content" || dataSpec.uri.scheme == "file") {
                 return@Factory dataSpec
             }
 
-            val mediaId = dataSpec.key ?: error("No media id")
+            val playbackKey = dataSpec.key ?: error("No media id")
+            val mediaId = playbackKey.removeSuffix(REFETCH_STREAM_SUFFIX)
 
-            if (downloadCache.isCached(
-                    mediaId,
-                    dataSpec.position,
-                    if (dataSpec.length >= 0) dataSpec.length else 1
-                ) ||
-                playerCache.isCached(mediaId, dataSpec.position, CHUNK_LENGTH)
-            ) {
+
+            if (playbackKey == mediaId &&
+                downloadCache.isCached(mediaId, dataSpec.position, dataSpec.length.takeIf { it >= 0 } ?: 1L)) {
                 scope.launch(Dispatchers.IO) { recoverSong(mediaId) }
                 return@Factory dataSpec
             }
 
-            songUrlCache[mediaId]?.takeIf { it.expiresAt > System.currentTimeMillis() }?.let {
+            // Range loads must use the rendition selected at the start of the media item.
+            val saverCacheKey = playbackKey + LOW_DATA_STREAM_SUFFIX
+            val dataSaver = activeDataSaver.get(playbackKey).takeIf { dataSpec.position > 0 }
+                ?: (this@MusicService.isLowDataModeActive() ||
+                    (!isNetworkConnected.value &&
+                        !playerCache.isCached(playbackKey, dataSpec.position, CHUNK_LENGTH) &&
+                        playerCache.isCached(saverCacheKey, dataSpec.position, CHUNK_LENGTH)))
+                    .also { activeDataSaver.put(playbackKey, it) }
+            val streamKey = if (dataSaver) saverCacheKey else playbackKey
+            val streamSpec = if (dataSaver) dataSpec.buildUpon().setKey(streamKey).build() else dataSpec
+            if (playerCache.isCached(streamKey, streamSpec.position, CHUNK_LENGTH)) {
                 scope.launch(Dispatchers.IO) { recoverSong(mediaId) }
-                return@Factory dataSpec.withStreamUrl(it.url, it.contentLength)
+                return@Factory streamSpec
+            }
+
+            songUrlCache[streamKey]?.takeIf { it.expiresAt > System.currentTimeMillis() }?.let {
+                scope.launch(Dispatchers.IO) { recoverSong(mediaId) }
+                return@Factory streamSpec.withStreamUrl(it.url, it.contentLength)
             }
 
             if (mediaId.startsWith("JS:")) {
                 try {
                     val streamUrl = kotlinx.coroutines.runBlocking(Dispatchers.IO) {
-                        com.devxrohan.smusic.jiosaavn.JioSaavnApi.getStreamUrl(mediaId)
+                        com.devxrohan.smusic.jiosaavn.JioSaavnApi.getStreamUrl(mediaId, preferLowerQuality = dataSaver)
                     }
                     if (streamUrl != null) {
-                        songUrlCache[mediaId] = CachedSongUrl(
+                        songUrlCache[streamKey] = CachedSongUrl(
                             url = streamUrl,
                             expiresAt = System.currentTimeMillis() + 3600000L,
                             contentLength = null,
                         )
                         scope.launch(Dispatchers.IO) { recoverSong(mediaId) }
-                        return@Factory dataSpec.withUri(streamUrl.toUri())
+                        return@Factory streamSpec.withUri(streamUrl.toUri())
                     } else {
                         throw androidx.media3.common.PlaybackException(
                             "JioSaavn Stream URL not found",
@@ -2151,7 +2254,7 @@ class MusicService :
                 com.devxrohan.smusic.constants.PrioritizeJioSaavn320Key,
                 false,
             )
-            if (preferSaavn && !mediaId.startsWith("JS:")) {
+            if (!dataSaver && preferSaavn && !mediaId.startsWith("JS:")) {
                 runCatching {
                     val localSong = database.getSongById(mediaId)
                     if (localSong != null) {
@@ -2177,13 +2280,13 @@ class MusicService :
                             }.getOrDefault(false)
                             if (streamReachable) {
                                 Timber.i("Using reachable JioSaavn-priority stream for $mediaId; YouTube remains fallback")
-                                songUrlCache[mediaId] = CachedSongUrl(
+                                songUrlCache[streamKey] = CachedSongUrl(
                                     url = saavnUrl,
                                     expiresAt = System.currentTimeMillis() + 20 * 60 * 1000L,
                                     contentLength = null,
                                 )
                                 scope.launch(Dispatchers.IO) { recoverSong(mediaId) }
-                                return@Factory dataSpec.withUri(saavnUrl.toUri())
+                                return@Factory streamSpec.withUri(saavnUrl.toUri())
                             }
                             Timber.w("JioSaavn returned an unreachable stream for $mediaId; continuing with YouTube")
                         }
@@ -2194,12 +2297,24 @@ class MusicService :
             // YouTube remains the fallback/source of truth when JioSaavn cannot resolve the track.
             val ytLogTag = "YouTube"
             try {
-                val effectiveAudioQuality = if (this@MusicService.isLowDataModeActive()) AudioQuality.LOW else audioQuality
+                val mobileNetwork = connectivityManager.usesMobileAudioProfile()
+                val networkQuality = if (mobileNetwork) {
+                    com.devxrohan.smusic.constants.MobileAudioQualityKey
+                } else {
+                    com.devxrohan.smusic.constants.WifiAudioQualityKey
+                }
+                val configuredQuality = dataStore.get(networkQuality, "")
+                val effectiveAudioQuality = if (dataSaver) {
+                    AudioQuality.LOW
+                } else {
+                    AudioQuality.entries.firstOrNull { it.name == configuredQuality } ?: audioQuality
+                }
                 val playbackData = runBlocking(Dispatchers.IO) {
                     YTPlayerUtils.playerResponseForPlayback(
                         mediaId,
                         audioQuality = effectiveAudioQuality,
                         connectivityManager = connectivityManager,
+                        networkMetered = mobileNetwork,
                     )
                 }.getOrElse { throwable ->
                     when (throwable) {
@@ -2261,12 +2376,12 @@ class MusicService :
 
                 val streamUrl = playbackData.streamUrl
 
-                songUrlCache[mediaId] = CachedSongUrl(
+                songUrlCache[streamKey] = CachedSongUrl(
                     url = streamUrl,
                     expiresAt = System.currentTimeMillis() + (playbackData.streamExpiresInSeconds * 1000L),
                     contentLength = format.contentLength,
                 )
-                return@Factory dataSpec.withStreamUrl(streamUrl, format.contentLength)
+                return@Factory streamSpec.withStreamUrl(streamUrl, format.contentLength)
             } catch (e: Exception) {
                 Timber.tag(ytLogTag).e(e, "YouTube playback error, trying JossRed as fallback")
 
@@ -2277,7 +2392,7 @@ class MusicService :
                 )
 
                 // Si la fuente alternativa está deshabilitada, relanzar la excepción
-                if (!useAlternativeSource) {
+                if (dataSaver || !useAlternativeSource) {
                     throw e
                 }
 
@@ -2306,7 +2421,7 @@ class MusicService :
                                     Timber.tag(JRlogTag)
                                         .i("Using JossRed URL as fallback: $alternativeUrl")
                                     scope.launch(Dispatchers.IO) { recoverSong(mediaId) }
-                                    return@Factory dataSpec.withUri(alternativeUrl.toUri())
+                                    return@Factory streamSpec.withUri(alternativeUrl.toUri())
                                 } else {
                                     Timber.tag(JRlogTag)
                                         .w("JossRed URL unreachable (HTTP ${it.code}), throwing original error")
@@ -2484,6 +2599,7 @@ class MusicService :
     override fun onDestroy() {
         if (instance === this) instance = null
         // Cancel service jobs before teardown so queue-save timers cannot outlive playback.
+        sponsorSegmentSkipper.stop()
         scope.cancel()
         if (dataStore.get(PersistentQueueKey, true)) {
             saveQueueToDisk()

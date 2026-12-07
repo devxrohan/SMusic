@@ -50,6 +50,14 @@ import com.devxrohan.smusic.db.entities.FormatEntity
 import com.devxrohan.smusic.models.MediaMetadata
 import androidx.compose.ui.res.stringResource
 
+private fun isLosslessFormat(format: FormatEntity?): Boolean {
+    val mime = format?.mimeType.orEmpty()
+    val codec = format?.codecs.orEmpty()
+    return listOf(mime, codec).any { value ->
+        value.contains("flac", ignoreCase = true) || value.contains("alac", ignoreCase = true)
+    }
+}
+
 /** Display the active source quality or codec below the seek bar. */
 @Composable
 fun AudioQualityTag(
@@ -178,9 +186,12 @@ fun AudioPipelineDialog(
         else -> "YouTube"
     }
 
+    val lossless = isLosslessFormat(currentFormat?.takeIf { it.id == mediaMetadata?.id })
     val formatName = when {
         isJioSaavn -> "AAC (MP4)"
         isDolbyAtmos -> "E-AC-3 (Dolby Atmos)"
+        lossless && (rawMime.contains("alac", ignoreCase = true) || rawCodec.contains("ALAC")) -> "ALAC (Lossless)"
+        lossless -> "FLAC (Lossless)"
         rawCodec.contains("OPUS") || rawMime.contains("webm", ignoreCase = true) -> "Opus (WebM)"
         rawCodec.contains("MP4A") || rawCodec.contains("AAC") || rawMime.contains("mp4", ignoreCase = true) -> "AAC (M4A)"
         rawCodec.contains("FLAC") -> "FLAC"
@@ -195,7 +206,10 @@ fun AudioPipelineDialog(
         else -> null
     }
     val bitrateText = if (bitrateKbps != null) "$bitrateKbps kbps" else "Loading..."
-    val bitDepth = if (rawCodec.contains("FLAC") || rawCodec.contains("ALAC")) "24-bit" else "16-bit"
+    val bitDepth = when {
+        rawCodec.contains("FLAC") || rawCodec.contains("ALAC") -> "24-bit"
+        else -> "16-bit"
+    }
 
     val decoderName = when {
         formatName.contains("Opus", ignoreCase = true) -> "c2.android.opus.decoder"

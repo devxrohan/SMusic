@@ -672,7 +672,7 @@ fun SettingsScreen(
 
     var settingsQuery by androidx.compose.runtime.saveable.rememberSaveable { mutableStateOf("") }
     val searchTerms = mapOf(
-        "settings/appearance" to "home layout editor presets drag reorder theme fonts mini player navigation progress swipe",
+        "settings/appearance" to "home layout editor presets drag reorder theme fonts mini player navigation progress swipe app icon launcher photo",
         "settings/lyrics" to "lyrics karaoke alignment sync offset size spacing colour color gradient providers",
         "settings/player" to "audio playback equalizer sleep timer classic artwork touch feedback haptic vibration strength intensity",
         "settings/privacy" to "pause recognition history clear listening search",

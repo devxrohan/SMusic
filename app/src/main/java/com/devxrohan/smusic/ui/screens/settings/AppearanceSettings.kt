@@ -231,7 +231,8 @@ fun AppearanceSettings(
                                     com.devxrohan.smusic.ui.theme.ThemePresets.fromId(presetId).displayName
                                 },
                             )
-                        }
+                        },
+                        { LauncherIconPreference() },
                     )
                 )
 

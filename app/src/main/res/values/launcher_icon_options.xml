@@ -1,0 +1,14 @@
+<resources>
+    <string name="launcher_icon">Home screen icon</string>
+    <string name="launcher_icon_description">Seasonal designs or your own photo</string>
+    <string name="launcher_icon_help">Choose a seasonal design or photo to create a shortcut on your home screen.</string>
+    <string name="launcher_icon_photo">Use a photo</string>
+    <string name="launcher_icon_add_shortcut">Add shortcut</string>
+    <string name="launcher_icon_loading">Loading…</string>
+    <string name="launcher_icon_unsupported">Your launcher doesn’t support adding home screen shortcuts.</string>
+    <string name="launcher_icon_error">Couldn’t create the shortcut. Check your connection and try again.</string>
+    <string name="launcher_icon_winter">Winter</string>
+    <string name="launcher_icon_christmas">Christmas</string>
+    <string name="launcher_icon_summer">Summer</string>
+    <string name="launcher_icon_autumn">Autumn</string>
+</resources>

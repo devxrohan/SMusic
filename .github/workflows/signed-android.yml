@@ -24,6 +24,9 @@ jobs:
           distribution: temurin
           java-version: '21'
           cache: gradle
+      - uses: android-actions/setup-android@be39fa834029ff78f1a44aa3bb0819b8fc2bd8fd # v4
+        with:
+          log-accepted-android-sdk-licenses: false
       - name: Install Android build tools
         run: sdkmanager 'platforms;android-36' 'build-tools;36.0.0'
       - name: Prepare release configuration
@@ -58,7 +61,7 @@ jobs:
           output=app/build/outputs/apk/release
           apk="$(jq -er '.elements | select(length == 1) | .[0].outputFile' "$output/output-metadata.json")"
           version="$(jq -er '.elements[0].versionName | select(test("^[0-9]+\\.[0-9]+\\.[0-9]+([.-][a-zA-Z0-9.-]+)?$"))' "$output/output-metadata.json")"
-          signer="$ANDROID_HOME/build-tools/36.0.0/apksigner"
+          signer="${ANDROID_SDK_ROOT:-$ANDROID_HOME}/build-tools/36.0.0/apksigner"
           certs="$("$signer" verify --print-certs "$output/$apk")"
           fingerprint="$(awk -F ': ' '/^Signer #1 certificate SHA-256 digest:/{ print $2 }' <<< "$certs")"
           if [[ "$fingerprint" != "$EXPECTED_CERT_SHA256" ]]; then

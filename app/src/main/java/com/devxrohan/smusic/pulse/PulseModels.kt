@@ -192,7 +192,7 @@ class PulseState {
 
 fun pairKey(a: String, b: String): String = if (a <= b) "$a|$b" else "$b|$a"
 
-/** Tuned as a set, adapted from the reference engine's constants. */
+/** Shared thresholds for Pulse learning and ranking. */
 object PulseParams {
     const val SCHEMA_VERSION = 4
     /** Bump to re-run backfill after a learning-logic change. */

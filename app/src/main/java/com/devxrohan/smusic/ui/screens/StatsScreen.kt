@@ -54,6 +54,7 @@ fun StatsScreen(navController: NavController, viewModel: StatsViewModel = hiltVi
     val songStats by viewModel.mostPlayedSongsStats.collectAsStateWithLifecycle()
     val artists by viewModel.mostPlayedArtists.collectAsStateWithLifecycle()
     val albums by viewModel.mostPlayedAlbums.collectAsStateWithLifecycle()
+    val listeningTrend by viewModel.listeningTrend.collectAsStateWithLifecycle()
     val firstEvent by viewModel.firstEvent.collectAsStateWithLifecycle()
     val playerConnection = com.devxrohan.smusic.LocalPlayerConnection.current
     val nowPlaying by (playerConnection?.mediaMetadata?.collectAsState() ?: remember { mutableStateOf<com.devxrohan.smusic.models.MediaMetadata?>(null) })
@@ -100,6 +101,9 @@ fun StatsScreen(navController: NavController, viewModel: StatsViewModel = hiltVi
                         ExpressivePreset("Previous", index == 1, { viewModel.indexChips.value = 1 })
                     }
                 }
+            }
+            if (listeningTrend.any { it > 0 }) {
+                item(key = "listening-trend") { ListeningTrend(listeningTrend) }
             }
             item(key = "ranking-tabs") {
                 ExpressiveChoiceRow(

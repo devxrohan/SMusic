@@ -23,7 +23,9 @@ import kotlinx.coroutines.coroutineScope
 import kotlinx.coroutines.withContext
 import kotlinx.coroutines.Dispatchers
 import java.time.Duration
+import java.time.LocalDate
 import java.time.LocalDateTime
+import kotlinx.coroutines.flow.flowOn
 import java.time.ZoneOffset
 import javax.inject.Inject
 
@@ -113,6 +115,16 @@ constructor(
                         },
                 )
             }.stateIn(viewModelScope, SharingStarted.WhileSubscribed(5000), emptyList())
+
+    val listeningTrend = database.recentListeningEvents(LocalDate.now().minusDays(13).atStartOfDay())
+        .map { events ->
+            val today = LocalDate.now()
+            val byDate = events.groupingBy { it.timestamp.toLocalDate() }
+                .fold(0L) { total, event -> total + event.playTime }
+            (13 downTo 0).map { days -> byDate[today.minusDays(days.toLong())] ?: 0L }
+        }
+        .flowOn(Dispatchers.Default)
+        .stateIn(viewModelScope, SharingStarted.WhileSubscribed(5000), emptyList())
 
     val firstEvent =
         database

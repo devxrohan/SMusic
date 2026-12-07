@@ -58,6 +58,9 @@ class App : android.app.Application(), ImageLoaderFactory {
     lateinit var database: MusicDatabase
 
     @Inject
+    lateinit var pulseEngine: com.devxrohan.smusic.pulse.PulseEngine
+
+    @Inject
     lateinit var namePreferenceManager: NamePreferenceManager
 
     override fun attachBaseContext(base: android.content.Context) {

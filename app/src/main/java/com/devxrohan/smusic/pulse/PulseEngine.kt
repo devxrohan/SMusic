@@ -130,15 +130,29 @@ class PulseEngine @Inject constructor(
         return "SAPISID" in parseCookieString(cookie)
     }
 
+    internal suspend fun communityAiTracks(tracks: List<com.devxrohan.smusic.models.MediaMetadata>): Set<String> =
+        com.devxrohan.smusic.utils.CommunityAiChannels.matches(context, tracks.map { track ->
+            com.devxrohan.smusic.utils.CommunityAiChannels.Video(
+                track.id, track.artists.flatMap { listOfNotNull(it.id, it.name) },
+            )
+        })
+
+    internal suspend fun hideAiGeneratedSongs(): Boolean =
+        context.dataStore.data.first()[com.devxrohan.smusic.constants.HideAiGeneratedSongsKey] ?: true
+
+    internal fun avoidQueueRepeats(): Boolean =
+        context.dataStore.get(com.devxrohan.smusic.constants.AvoidQueueRepeatsKey, true)
+
     /** Whether queue-level Pulse Similar Content expansion is enabled by the user. */
     fun similarContentEnabled(): Boolean = context.dataStore.get(com.devxrohan.smusic.constants.SimilarContent, true)
 
 
     private suspend fun syncPersistentSignals(s: PulseState) {
-        val subscribedIds = database.artistsBookmarkedByNameAsc().first().map { it.id }.toSet()
+        val subscribedArtists = database.artistsBookmarkedByNameAsc().first()
+        val subscribedIds = subscribedArtists.map { it.id }.toSet()
         s.subscribedArtists.retainAll(subscribedIds)
         s.subscribedArtists.addAll(subscribedIds)
-        database.artistsBookmarkedByNameAsc().first().forEach { artist ->
+        subscribedArtists.forEach { artist ->
             val a = s.artists.getOrPut(artist.id) { ArtistAffinity() }
             if (artist.artist.name.isNotBlank()) a.name = artist.artist.name
             a.liked = true

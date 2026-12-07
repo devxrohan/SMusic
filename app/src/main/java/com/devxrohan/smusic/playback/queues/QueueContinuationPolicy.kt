@@ -2,6 +2,7 @@ package com.devxrohan.smusic.playback.queues
 
 import com.devxrohan.smusic.lyrics.artistForLyricsSearch
 import com.devxrohan.smusic.lyrics.forLyricsSearch
+import com.devxrohan.smusic.models.MediaMetadata
 import java.text.Normalizer
 import java.util.Locale
 
@@ -10,6 +11,8 @@ internal object QueueContinuationPolicy {
     private val separators = Regex("[^\\p{L}\\p{M}\\p{N}]+")
     private fun key(text: String) = Normalizer.normalize(text, Normalizer.Form.NFC)
         .lowercase(Locale.ROOT).replace(separators, " ").trim()
+
+    fun recordingKey(track: MediaMetadata): String? = recordingKey(track.title, track.artists.map { it.name })
 
     fun recordingKey(title: String, artists: List<String>): String? {
         val artist = artists.asSequence().map { it.artistForLyricsSearch() }.firstOrNull { it.isNotBlank() } ?: return null

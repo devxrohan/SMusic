@@ -521,6 +521,9 @@ interface DatabaseDao {
     @Query("SELECT * FROM lyrics WHERE id = :id")
     fun lyrics(id: String?): Flow<LyricsEntity?>
 
+    @Query("SELECT * FROM lyrics WHERE id IN (:ids)")
+    suspend fun cachedLyrics(ids: List<String>): List<LyricsEntity>
+
     @Query("DELETE FROM lyrics")
     fun clearLyricsCache()
 
@@ -960,6 +963,10 @@ interface DatabaseDao {
     @Transaction
     @Query("SELECT * FROM event ORDER BY rowId DESC")
     fun events(): Flow<List<EventWithSong>>
+
+    @Query("SELECT * FROM event WHERE timestamp >= :since ORDER BY timestamp")
+    fun recentListeningEvents(since: LocalDateTime): Flow<List<Event>>
+
 
     // Added for AI playlist generation (see AiRecommendationHelper.kt).
     @Transaction

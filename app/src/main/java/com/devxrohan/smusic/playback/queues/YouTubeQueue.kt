@@ -19,7 +19,8 @@ class YouTubeQueue(
     internal val radioSeed: MediaMetadata? = preloadItem?.takeIf { endpoint.playlistId == null }
     internal val selectionSeed get() = preloadItem
     private var continuation: String? = null
-    private var relatedEndpoint: BrowseEndpoint? = null
+    internal var initialRelatedEndpoint: BrowseEndpoint? = null
+        private set
     private var accountExpansionComplete = false
 
     override suspend fun getInitialStatus(): Queue.Status {
@@ -29,7 +30,7 @@ class YouTubeQueue(
             }
         endpoint = nextResult.endpoint
         continuation = nextResult.continuation
-        relatedEndpoint = nextResult.relatedEndpoint
+        if (initialRelatedEndpoint == null) initialRelatedEndpoint = nextResult.relatedEndpoint
         return Queue.Status(
             title = nextResult.title,
             items = nextResult.items.map { it.toMediaItem() },
@@ -43,7 +44,7 @@ class YouTubeQueue(
     suspend fun expandConnectedAccountQueue(status: Queue.Status, targetSize: Int = 50): Queue.Status {
         if (accountExpansionComplete || status.items.size >= targetSize) return status
         accountExpansionComplete = true
-        val seedEndpoint = relatedEndpoint ?: return status
+        val seedEndpoint = initialRelatedEndpoint ?: return status
         val resultItems = status.items.toMutableList()
         val seen = resultItems.mapTo(linkedSetOf()) { it.mediaId }
         val frontier = ArrayDeque<String>()
@@ -93,7 +94,6 @@ class YouTubeQueue(
             }
         endpoint = nextResult.endpoint
         continuation = nextResult.continuation
-        relatedEndpoint = nextResult.relatedEndpoint
         return nextResult.items.map { it.toMediaItem() }
     }
 

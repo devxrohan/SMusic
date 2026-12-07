@@ -6,7 +6,6 @@ import com.devxrohan.smusic.db.MusicDatabase
 import com.devxrohan.smusic.models.MediaMetadata
 import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.Dispatchers
-import kotlinx.coroutines.flow.first
 import kotlinx.coroutines.sync.Mutex
 import kotlinx.coroutines.sync.withLock
 import kotlinx.coroutines.withContext
@@ -29,10 +28,13 @@ internal class PulseRadioLanguages(context: Context, private val database: Music
         withContext(Dispatchers.IO) {
             mutex.withLock {
                 load()
-                suspend fun evidence(track: MediaMetadata): PulseLanguageEvidence? {
-                    val cached = cache[track.id]?.takeIf { it.until > System.currentTimeMillis() }
+                fun cached(trackId: String): Entry? =
+                    cache[trackId]?.takeIf { it.until > System.currentTimeMillis() }
+
+                suspend fun evidence(track: MediaMetadata, lyrics: String?): PulseLanguageEvidence? {
+                    val cached = cached(track.id)
                     cached?.evidence?.let { return it }
-                    val lyrics = database.lyrics(track.id).first()?.lyrics?.takeIf { it.isNotBlank() } ?: return null
+                    if (lyrics.isNullOrBlank()) return null
                     val lyricsHash = lyrics.hashCode()
                     if (cached != null && cached.lyricsHash == lyricsHash) return null
                     return try {
@@ -50,21 +52,32 @@ internal class PulseRadioLanguages(context: Context, private val database: Music
                     }
                 }
 
-                var seedEvidence = cache[seed.id]?.takeIf { it.until > System.currentTimeMillis() }?.evidence
+                var seedEvidence = PulseLanguagePolicy.fromTitle(seed.title)
                 val known = mutableMapOf<String, PulseLanguageEvidence?>()
                 withTimeoutOrNull(1500) {
-                    seedEvidence = evidence(seed)
-                    for (item in items) {
-                        val track = trackOf(item) ?: continue
-                        if (track.id != seed.id) known[track.id] = evidence(track)
+                    seedEvidence = cached(seed.id)?.evidence
+                        ?: evidence(seed, database.getLyrics(seed.id)?.lyrics)
+                        ?: seedEvidence
+                    if (seedEvidence != null) {
+                        val tracks = items.mapNotNull(trackOf).distinctBy { it.id }.filter { it.id != seed.id }
+                        val pending = tracks.filter { cached(it.id)?.evidence == null }
+                        for (group in pending.chunked(400)) {
+                            val lyrics = database.cachedLyrics(group.map { it.id }).associateBy { it.id }
+                            for (track in group) {
+                                known[track.id] = evidence(track, lyrics[track.id]?.lyrics)
+                            }
+                        }
                     }
                 }
                 persist()
+                if (seedEvidence == null) return@withLock items
                 items.filter { item ->
                     val track = trackOf(item)
-                    track == null || track.id == seed.id ||
-                        PulseLanguagePolicy.compatible(seedEvidence, known[track.id] ?: cache[track.id]
-                            ?.takeIf { it.until > System.currentTimeMillis() }?.evidence)
+                    track == null || track.id == seed.id || PulseLanguagePolicy.compatible(
+                        seedEvidence,
+                        known[track.id] ?: cached(track.id)?.evidence
+                            ?: PulseLanguagePolicy.fromTitle(track.title),
+                    )
                 }
             }
         }

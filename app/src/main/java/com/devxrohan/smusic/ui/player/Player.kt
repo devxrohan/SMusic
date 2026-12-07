@@ -61,6 +61,7 @@ import androidx.compose.material3.Slider
 import androidx.compose.material3.Text
 import androidx.compose.material3.toShape
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.CompositionLocalProvider
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.collectAsState
 import androidx.compose.runtime.getValue
@@ -641,10 +642,14 @@ fun BottomSheetPlayer(
         }
     )
 
-    // Only Classic exposes a collapsed queue strip that can be swiped upward.
-    // Every other player style opens its queue exclusively through its own queue button;
-    // keeping both bounds at zero removes the hidden sheet's gesture/peek hit target.
-    val classicQueueSwipeEnabled = playerScreenStyle == PlayerScreenStyle.CLASSIC
+    var disabledCanvasTrack by remember(mediaMetadata?.id) { mutableStateOf<String?>(null) }
+    val spotifyCanvas = rememberSpotifyCanvas(
+        mediaMetadata, playerConnection, state.isExpandedOrExpanding,
+        !state.isCollapsed && !state.isDismissed, isPlaying, disabledCanvasTrack,
+    )
+    var canvasControlsVisible by remember(mediaMetadata?.id, spotifyCanvas) { mutableStateOf(true) }
+
+    val classicQueueSwipeEnabled = playerScreenStyle == PlayerScreenStyle.CLASSIC || spotifyCanvas != null
     val queuePeekBound = if (classicQueueSwipeEnabled) {
         QueuePeekHeight + WindowInsets.systemBars.asPaddingValues().calculateBottomPadding()
     } else {
@@ -665,6 +670,14 @@ fun BottomSheetPlayer(
             else MaterialTheme.colorScheme.surfaceContainer
     }
 
+    val preparedBestPart = rememberPreparedBestPart(
+        track = mediaMetadata,
+        duration = duration,
+        lyrics = currentLyrics?.takeIf { it.id == mediaMetadata?.id }?.lyrics,
+        enabled = progressUiActive && !state.isDismissed,
+    )
+
+    CompositionLocalProvider(LocalPreparedBestPart provides preparedBestPart) {
     BottomSheet(
         state = state,
         modifier = modifier,
@@ -1726,9 +1739,29 @@ fun BottomSheetPlayer(
             }
         }
 
-        if (playerScreenStyle == PlayerScreenStyle.PAPER) {
+        if (playerScreenStyle == PlayerScreenStyle.CLASSIC || spotifyCanvas != null) {
+            ClassicPlayerScreen(
+                mediaMetadata = mediaMetadata,
+                position = position,
+                duration = duration,
+                sliderPosition = sliderPosition,
+                onSliderPositionChange = { sliderPosition = it },
+                isPlaying = isPlaying,
+                canSkipPrevious = canSkipPrevious,
+                canSkipNext = canSkipNext,
+                queueSheetState = queueSheetState,
+                bottomSheetState = state,
+                onOpenFullscreenLyrics = onOpenFullscreenLyrics,
+                navController = navController,
+                dominantColor = spotifyColors.firstOrNull() ?: Color(0xFF595959),
+                canvasUri = spotifyCanvas,
+                controlsVisible = canvasControlsVisible,
+                onCanvasControlsVisibleChange = { canvasControlsVisible = it },
+                onCanvasFailure = { disabledCanvasTrack = mediaMetadata?.id },
+                onExitCanvas = { disabledCanvasTrack = mediaMetadata?.id },
+            )
+        } else if (playerScreenStyle == PlayerScreenStyle.PAPER) {
             var volume by remember { mutableFloatStateOf(playerConnection.player.volume) }
-
             PaperPlayer(
                 state = state,
                 mediaMetadata = mediaMetadata,
@@ -2417,22 +2450,6 @@ fun BottomSheetPlayer(
                     )
                 }
             }
-        } else if (playerScreenStyle == PlayerScreenStyle.CLASSIC) {
-            ClassicPlayerScreen(
-                mediaMetadata = mediaMetadata,
-                position = position,
-                duration = duration,
-                sliderPosition = sliderPosition,
-                onSliderPositionChange = { sliderPosition = it },
-                isPlaying = isPlaying,
-                canSkipPrevious = canSkipPrevious,
-                canSkipNext = canSkipNext,
-                queueSheetState = queueSheetState,
-                bottomSheetState = state,
-                onOpenFullscreenLyrics = onOpenFullscreenLyrics,
-                navController = navController,
-                dominantColor = spotifyColors.firstOrNull() ?: Color(0xFF595959),
-            )
         } else when (LocalConfiguration.current.orientation) {
             Configuration.ORIENTATION_LANDSCAPE -> {
                 Row(
@@ -2509,11 +2526,11 @@ fun BottomSheetPlayer(
             }
         }
 
-        if (playerScreenStyle == PlayerScreenStyle.APPLE) {
+        if (playerScreenStyle == PlayerScreenStyle.APPLE && spotifyCanvas == null) {
             AppleQueue(
                 state = queueSheetState
             )
-        } else if (classicQueueSwipeEnabled || !queueSheetState.isCollapsed) {
+        } else if ((classicQueueSwipeEnabled && (spotifyCanvas == null || canvasControlsVisible)) || !queueSheetState.isCollapsed) {
             val bgCol = if (useBlackBackground) Color.Black else MaterialTheme.colorScheme.surfaceContainer
 
             Queue(
@@ -2525,5 +2542,6 @@ fun BottomSheetPlayer(
                 textBackgroundColor = TextBackgroundColor,
             )
         }
+    }
     }
 }

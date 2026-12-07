@@ -360,21 +360,24 @@ fun Thumbnail(
                                         contentAlignment = Alignment.Center
                                     ) {
 
-                                    // 🎵 Circular Album Art
-                                    AsyncImage(
-                                        placeholder = painterResource(R.drawable.music_note),
-                                        error = painterResource(R.drawable.music_note),
-                                        model = ImageRequest.Builder(LocalContext.current)
-                                            .data(if (useBrowseArtwork) {
-                                                com.devxrohan.smusic.utils.cachedArtworkUrl(item.mediaMetadata.artworkUri?.toString())
-                                            } else item.mediaMetadata.artworkUri?.toString()?.highQualityThumbnail())
-                                            .build(),
-                                        contentDescription = null,
-                                        contentScale = ContentScale.Crop,
-                                        modifier = Modifier
-                                            .fillMaxSize(artworkScale)
-                                            .clip(effectiveShape)
-                                    )
+                                        Box(Modifier.fillMaxSize(artworkScale).clip(effectiveShape)) {
+                                            AsyncImage(
+                                                placeholder = painterResource(R.drawable.music_note),
+                                                error = painterResource(R.drawable.music_note),
+                                                model = ImageRequest.Builder(LocalContext.current)
+                                                    .data(if (useBrowseArtwork) {
+                                                        com.devxrohan.smusic.utils.cachedArtworkUrl(item.mediaMetadata.artworkUri?.toString())
+                                                    } else item.mediaMetadata.artworkUri?.toString()?.highQualityThumbnail())
+                                                    .build(),
+                                                contentDescription = null,
+                                                contentScale = ContentScale.Crop,
+                                                modifier = Modifier.matchParentSize(),
+                                            )
+                                            val track = mediaMetadata
+                                            if (isPlayerExpanded && track != null && track.id == item.mediaId) {
+                                                androidx.compose.runtime.key(track.id) { ArtworkPlayback(track, playerConnection) }
+                                            }
+                                        }
                                     }
                                 }
                             }

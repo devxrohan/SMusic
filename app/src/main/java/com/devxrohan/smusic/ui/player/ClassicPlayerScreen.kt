@@ -4,6 +4,14 @@ package com.devxrohan.smusic.ui.player
 
 
 import androidx.activity.compose.BackHandler
+import androidx.compose.animation.AnimatedVisibility
+import androidx.compose.animation.fadeIn
+import androidx.compose.animation.fadeOut
+import androidx.compose.animation.slideInVertically
+import androidx.compose.animation.slideOutVertically
+import androidx.compose.foundation.clickable
+import androidx.compose.runtime.CompositionLocalProvider
+import androidx.compose.runtime.key
 import androidx.compose.animation.core.Spring
 import androidx.compose.animation.core.animateFloatAsState
 import androidx.compose.animation.core.spring
@@ -25,8 +33,10 @@ import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.WindowInsets
 import androidx.compose.foundation.layout.WindowInsetsSides
+import androidx.compose.foundation.layout.fillMaxHeight
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
+import androidx.compose.foundation.layout.statusBarsPadding
 import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.heightIn
 import androidx.compose.foundation.layout.only
@@ -44,6 +54,7 @@ import androidx.compose.material3.Slider
 import androidx.compose.material3.SliderDefaults
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.collectAsState
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
@@ -121,6 +132,11 @@ fun ClassicPlayerScreen(
     onOpenFullscreenLyrics: () -> Unit,
     navController: NavController,
     dominantColor: Color,
+    canvasUri: String? = null,
+    controlsVisible: Boolean = true,
+    onCanvasControlsVisibleChange: (Boolean) -> Unit = {},
+    onCanvasFailure: () -> Unit = {},
+    onExitCanvas: () -> Unit = {},
 ) {
     val playerConnection = LocalPlayerConnection.current ?: return
     // Keep Classic's system-back behavior consistent with the other player styles.
@@ -262,9 +278,21 @@ fun ClassicPlayerScreen(
     }
 
 
+    var canvasFrameReady by remember(mediaMetadata?.id, canvasUri) { mutableStateOf(false) }
+    val showCanvas = canvasUri != null && canvasFrameReady
+    val scrimAlpha by animateFloatAsState(
+        targetValue = if (showCanvas && controlsVisible) 1f else 0f,
+        animationSpec = tween(260),
+        label = "canvasControlsScrim",
+    )
+    LaunchedEffect(showCanvas, controlsVisible, isPlaying, classicPendingSeekPosition == null) {
+        if (showCanvas && controlsVisible && isPlaying && classicPendingSeekPosition == null) {
+            kotlinx.coroutines.delay(3_500)
+            onCanvasControlsVisibleChange(false)
+        }
+    }
+
     Box(modifier = Modifier.fillMaxSize()) {
-        // Classic keeps its normal layout. The cover is only a soft background layer;
-        // it never becomes the foreground/fullscreen artwork and never creates top/bottom bands.
         mediaMetadata?.thumbnailUrl?.let { artworkUrl ->
             AsyncImage(
                 model = ImageRequest.Builder(context)
@@ -274,55 +302,89 @@ fun ClassicPlayerScreen(
                     .build(),
                 contentDescription = null,
                 contentScale = ContentScale.Crop,
-                modifier = Modifier
-                    .fillMaxSize()
-                    .blur(42.dp)
-                    .alpha(0.34f),
+                modifier = Modifier.fillMaxSize().blur(42.dp).alpha(0.34f),
+            )
+        }
+        if (canvasUri != null) {
+            key(canvasUri) {
+                ArtworkVideoSurface(
+                    uri = canvasUri,
+                    playback = playerConnection,
+                    playing = isPlaying,
+                    loop = true,
+                    modifier = Modifier.matchParentSize(),
+                    onFailure = onCanvasFailure,
+                    onFirstFrame = { canvasFrameReady = true },
+                )
+            }
+        }
+        if (showCanvas) {
+            Box(
+                Modifier.align(Alignment.BottomCenter)
+                    .fillMaxWidth().fillMaxHeight(0.5f)
+                    .alpha(scrimAlpha)
+                    .background(Brush.verticalGradient(listOf(Color.Transparent, Color.Black.copy(alpha = 0.68f)))),
+            )
+            Box(
+                Modifier.matchParentSize().clickable(
+                    onClickLabel = if (controlsVisible) "Hide playback controls" else "Show playback controls",
+                ) { onCanvasControlsVisibleChange(!controlsVisible) },
             )
         }
 
+        val classicControls: @Composable () -> Unit = {
         Column(
             modifier = Modifier
                 .fillMaxSize()
-                .background(
-                    Brush.verticalGradient(
-                        colors = listOf(
-                            lerp(Color.Black, accent, 0.48f).copy(alpha = 0.52f),
-                            lerp(Color.Black, accent, 0.22f).copy(alpha = 0.42f),
-                            Color.Black.copy(alpha = 0.68f),
+                .then(
+                    if (showCanvas) Modifier else Modifier.background(
+                        Brush.verticalGradient(
+                            colors = listOf(
+                                lerp(Color.Black, accent, 0.48f).copy(alpha = 0.52f),
+                                lerp(Color.Black, accent, 0.22f).copy(alpha = 0.42f),
+                                Color.Black.copy(alpha = 0.68f),
+                            ),
                         )
-                    )
+                    ),
                 )
                 .windowInsetsPadding(WindowInsets.systemBars.only(WindowInsetsSides.Horizontal))
                 .padding(bottom = queueSheetState.collapsedBound)
-                .bottomSheetDraggable(bottomSheetState),
+                .then(if (showCanvas) Modifier else Modifier.bottomSheetDraggable(bottomSheetState)),
             horizontalAlignment = Alignment.CenterHorizontally,
         ) {
-            // Keep the artwork as the normal Classic thumbnail. The background image
-            // above is decorative only and never replaces this foreground artwork.
-            BoxWithConstraints(
-                contentAlignment = Alignment.Center,
-                modifier = Modifier.weight(1f).fillMaxWidth(),
-            ) {
-                // Preserve the existing artwork size whenever it fits, but constrain it
-                // to the actual available area on shorter or narrower devices.
-                val responsiveArtworkSize = minOf(classicArtworkSize, maxWidth).coerceAtLeast(1.dp)
-                val responsiveArtworkHeight = minOf(classicArtworkHeight, maxHeight).coerceAtLeast(1.dp)
-                Thumbnail(
-                    sliderPositionProvider = { sliderPosition },
-                    onOpenFullscreenLyrics = onOpenFullscreenLyrics,
-                    shape = RoundedCornerShape(24.dp),
-                    artworkScale = artworkZoom,
-                    showPlayingFrom = showSource,
-                    useCustomCornerRadius = true,
-                    textColor = Color.White,
-                    // Reserve a smaller artwork inset without removing the Playing From header.
-                    artworkPadding = classicArtworkPadding,
-                    artworkSize = responsiveArtworkSize,
-                    artworkHeight = responsiveArtworkHeight,
-                    useBrowseArtwork = true,
-                    modifier = Modifier.fillMaxSize(),
+            if (!showCanvas) {
+                BoxWithConstraints(
+                    contentAlignment = Alignment.Center,
+                    modifier = Modifier.weight(1f).fillMaxWidth(),
+                ) {
+                    // Preserve the existing artwork size whenever it fits, but constrain it
+                    // to the actual available area on shorter or narrower devices.
+                    val responsiveArtworkSize = minOf(classicArtworkSize, maxWidth).coerceAtLeast(1.dp)
+                    val responsiveArtworkHeight = minOf(classicArtworkHeight, maxHeight).coerceAtLeast(1.dp)
+                    Thumbnail(
+                        sliderPositionProvider = { sliderPosition },
+                        onOpenFullscreenLyrics = onOpenFullscreenLyrics,
+                        shape = RoundedCornerShape(24.dp),
+                        artworkScale = artworkZoom,
+                        showPlayingFrom = showSource,
+                        useCustomCornerRadius = true,
+                        textColor = Color.White,
+                        // Reserve a smaller artwork inset without removing the Playing From header.
+                        artworkPadding = classicArtworkPadding,
+                        artworkSize = responsiveArtworkSize,
+                        artworkHeight = responsiveArtworkHeight,
+                        useBrowseArtwork = true,
+                        modifier = Modifier.fillMaxSize(),
+                    )
+                }
+
+            } else {
+                Box(
+                    Modifier.weight(1f).fillMaxWidth().clickable(onClickLabel = "Hide playback controls") {
+                        onCanvasControlsVisibleChange(false)
+                    },
                 )
+                mediaMetadata?.let { BestPartPill(it.id, playerConnection, Modifier.padding(bottom = 8.dp), it.thumbnailUrl) }
             }
 
             // Keep metadata (title, artist, like button) clearly below the artwork.
@@ -640,6 +702,29 @@ fun ClassicPlayerScreen(
 
             Spacer(Modifier.height(24.dp))
         }
+        }
+        }
+
+        CompositionLocalProvider(LocalBestPartAccent provides accent) {
+            if (!showCanvas) {
+                classicControls()
+            } else {
+                AnimatedVisibility(
+                    visible = controlsVisible,
+                    enter = slideInVertically(animationSpec = tween(340), initialOffsetY = { it / 2 }) + fadeIn(tween(240)),
+                    exit = slideOutVertically(animationSpec = tween(300), targetOffsetY = { it / 2 }) + fadeOut(tween(220)),
+                ) { classicControls() }
+            }
+        }
+        AnimatedVisibility(
+            visible = showCanvas && controlsVisible,
+            modifier = Modifier.align(Alignment.TopEnd).statusBarsPadding().padding(12.dp),
+            enter = fadeIn(tween(240)),
+            exit = fadeOut(tween(220)),
+        ) {
+            androidx.compose.material3.FilledTonalIconButton(onClick = onExitCanvas) {
+                Icon(painterResource(R.drawable.image), contentDescription = "Show normal Classic player")
+            }
         }
     }
 }

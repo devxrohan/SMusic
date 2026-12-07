@@ -1,7 +1,6 @@
 
 @file:OptIn(ExperimentalMaterial3Api::class, ExperimentalMaterial3ExpressiveApi::class)
 
-// Adapted for SMusic on 2026-11-21: full-page navigation with upstream popup and cookie handling.
 package com.devxrohan.smusic.spotify
 
 import android.annotation.SuppressLint

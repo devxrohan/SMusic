@@ -11,7 +11,7 @@ import kotlinx.coroutines.SupervisorJob
 import kotlinx.coroutines.flow.map
 import java.io.File
 
-/** The upstream repository keeps its DataStore contract; credentials stay encrypted outside backups. */
+/** Stores encrypted credentials outside the backup data. */
 internal object SpotifyCredentialStore {
     private val sensitive = setOf(SpotifySpDcKey.name, SpotifySpKeyKey.name, SpotifyAccessTokenKey.name)
     @Volatile private var instance: DataStore<Preferences>? = null

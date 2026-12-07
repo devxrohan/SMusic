@@ -68,7 +68,7 @@ class SpotifyWebSession @Inject constructor(
             if (uri.scheme != "https" || !(uri.host == "scdn.co" || uri.host.endsWith(".scdn.co") || uri.host == "spotifycdn.com" || uri.host.endsWith(".spotifycdn.com"))) return@withLock false
             val hashes = extractHashes(read(bundle))
             var changed = false
-            for (operation in listOf("addToLibrary", "removeFromLibrary", "searchDesktop", "addToPlaylist")) {
+            for (operation in listOf("addToLibrary", "removeFromLibrary", "searchDesktop", "addToPlaylist", "canvas")) {
                 val hash = hashes[operation] ?: continue
                 if (hash != SpotifyHashProvider.getHash(operation)) {
                     SpotifyHashProvider.updateHashes(mapOf(operation to SpotifyHashProvider.RemoteHashEntry(hash = hash)), SpotifyHashProvider.HashSource.REMOTE)

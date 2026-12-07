@@ -88,6 +88,10 @@ class PlayerConnection(
 
     // Metadatos y información de la canción actual
     private val _mediaMetadata = MutableStateFlow(player.currentMetadata)
+    internal val artworkVideoId = MutableStateFlow<String?>(null)
+    private val _dismissedBestPartTrack = MutableStateFlow<String?>(null)
+    internal val dismissedBestPartTrack = _dismissedBestPartTrack.asStateFlow()
+
     val mediaMetadata: StateFlow<com.devxrohan.smusic.models.MediaMetadata?> =
         _mediaMetadata.asStateFlow()
 
@@ -99,8 +103,8 @@ class PlayerConnection(
         database.lyrics(mediaMetadata?.id)
     }
 
-    val currentFormat = mediaMetadata.flatMapLatest { mediaMetadata ->
-        database.format(mediaMetadata?.id)
+    val currentFormat = mediaMetadata.flatMapLatest { metadata ->
+        database.format(metadata?.id)
     }
 
     // Estados de la cola de reproducción
@@ -207,6 +211,7 @@ class PlayerConnection(
         try {
             _playbackState.value = player.playbackState
             _playWhenReady.value = player.playWhenReady
+            updateBestPartTrack(player.currentMediaItem?.mediaId)
             _mediaMetadata.value = player.currentMetadata
             _queueTitle.value = service.queueTitle
             _queueWindows.value = player.getQueueWindows()
@@ -470,6 +475,32 @@ class PlayerConnection(
         }
     }
 
+    internal fun jumpToBestPart(trackId: String, positionMs: Long): Boolean {
+        val activePlayer = player
+        val duration = activePlayer.duration
+        if (activePlayer.currentMediaItem?.mediaId != trackId || duration <= 0) return false
+        activePlayer.seekTo(positionMs.coerceIn(0, duration))
+        _dismissedBestPartTrack.value = trackId
+        return true
+    }
+
+    private fun updateBestPartTrack(trackId: String?) {
+        if (_dismissedBestPartTrack.value != trackId) _dismissedBestPartTrack.value = null
+    }
+
+    internal fun removeQueueEntry(windowUid: Any): Pair<Int, MediaItem>? {
+        val activePlayer = player
+        if (!activePlayer.isCommandAvailable(Player.COMMAND_CHANGE_MEDIA_ITEMS)) return null
+        val timeline = activePlayer.currentTimeline
+        val window = Timeline.Window()
+        val index = (0 until timeline.windowCount).firstOrNull {
+            timeline.getWindow(it, window).uid == windowUid
+        } ?: return null
+        val item = activePlayer.getMediaItemAt(index)
+        activePlayer.removeMediaItem(index)
+        return index to item
+    }
+
     fun seekTo(positionMs: Long) {
         try {
             Log.d(TAG, "Seeking to position: ${positionMs}ms")
@@ -537,6 +568,7 @@ class PlayerConnection(
 
     override fun onMediaItemTransition(mediaItem: MediaItem?, reason: Int) {
         Timber.tag(TAG).d("Media item transition: ${mediaItem?.mediaId} (reason: $reason)")
+        updateBestPartTrack(mediaItem?.mediaId)
         _mediaMetadata.value = mediaItem?.metadata
         _currentMediaItemIndex.value = player.currentMediaItemIndex
         _currentWindowIndex.value = player.getCurrentQueueIndex()

@@ -13,6 +13,7 @@ import androidx.hilt.lifecycle.viewmodel.compose.hiltViewModel
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import androidx.navigation.NavController
 import com.devxrohan.smusic.R
+import com.devxrohan.smusic.constants.SpotifyCanvasKey
 import com.devxrohan.smusic.ui.component.PreferenceEntry
 import com.devxrohan.smusic.ui.component.ProfileAvatar
 import com.devxrohan.smusic.ui.component.SettingsGeneralCategory
@@ -23,6 +24,7 @@ import com.devxrohan.smusic.utils.rememberPreference
 fun SpotifyAccountPreferences(navController: NavController, viewModel: SpotifyAccountViewModel = hiltViewModel()) {
     val state by viewModel.uiState.collectAsStateWithLifecycle()
     var showPlaylists by rememberPreference(ShowSpotifyPlaylistsKey, false)
+    var canvasEnabled by rememberPreference(SpotifyCanvasKey, true)
     SettingsGeneralCategory(title = stringResource(R.string.spotify_account), items = buildList {
         add {
             PreferenceEntry(
@@ -49,6 +51,16 @@ fun SpotifyAccountPreferences(navController: NavController, viewModel: SpotifyAc
         add {
             com.devxrohan.smusic.ui.component.AccountWriteBackPreference("Spotify", com.devxrohan.smusic.constants.SpotifyWriteBackKey,
                 enabled = state.isAuthenticated && !state.isLoading, spotify = true)
+        }
+        add {
+            SwitchPreference(
+                title = { Text("Spotify Canvas") },
+                description = "Show available Spotify clips on the player artwork.",
+                icon = { Icon(painterResource(R.drawable.spotify), null, Modifier.size(28.dp), tint = androidx.compose.ui.graphics.Color.Unspecified) },
+                checked = canvasEnabled,
+                onCheckedChange = { canvasEnabled = it },
+                isEnabled = state.isAuthenticated && !state.isLoading,
+            )
         }
         if (state.isAuthenticated) {
             add { PreferenceEntry(title = { Text(stringResource(R.string.spotify_reload_playlist)) },

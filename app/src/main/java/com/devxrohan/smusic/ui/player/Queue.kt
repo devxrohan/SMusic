@@ -75,7 +75,6 @@ import androidx.compose.runtime.mutableStateListOf
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.rememberCoroutineScope
-import androidx.compose.runtime.rememberUpdatedState
 import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
@@ -112,7 +111,6 @@ import com.devxrohan.smusic.extensions.metadata
 import com.devxrohan.smusic.extensions.move
 import com.devxrohan.smusic.extensions.togglePlayPause
 import com.devxrohan.smusic.extensions.toggleRepeatMode
-import com.devxrohan.smusic.models.MediaMetadata
 import com.devxrohan.smusic.ui.component.BottomSheet
 import com.devxrohan.smusic.ui.component.BottomSheetState
 import com.devxrohan.smusic.ui.component.LocalMenuState
@@ -156,8 +154,7 @@ fun Queue(
 
     val currentFormat by playerConnection.currentFormat.collectAsState(initial = null)
 
-    val selectedSongs: MutableList<MediaMetadata> = mutableStateListOf()
-    val selectedItems: MutableList<Timeline.Window> = mutableStateListOf()
+    val selectedItems = remember { mutableStateListOf<Timeline.Window>() }
     var selection by remember {
         mutableStateOf(false)
     }
@@ -263,6 +260,8 @@ fun Queue(
         )
 
         LaunchedEffect(queueWindows) {
+            val liveUids = queueWindows.mapTo(HashSet()) { it.uid }
+            selectedItems.removeAll { it.uid !in liveUids }
             mutableQueueWindows.apply {
                 clear()
                 addAll(queueWindows)
@@ -313,17 +312,17 @@ fun Queue(
                         state = reorderableState, // Cambiar reorderableState por state
                         key = window.uid.hashCode(),
                     ) {
-                        val currentItem by rememberUpdatedState(window)
                         val dismissBoxState =
                             rememberSwipeToDismissBoxState(
                                 positionalThreshold = { totalDistance ->
                                     totalDistance
                                 },
-                                confirmValueChange = { dismissValue ->
+                                confirmValueChange = confirm@{ dismissValue ->
                                     if (dismissValue == SwipeToDismissBoxValue.StartToEnd ||
                                         dismissValue == SwipeToDismissBoxValue.EndToStart
                                     ) {
-                                        playerConnection.player.removeMediaItem(currentItem.firstPeriodIndex)
+                                        val (removedIndex, removedItem) = playerConnection.removeQueueEntry(window.uid)
+                                            ?: return@confirm false
                                         dismissJob?.cancel()
                                         dismissJob =
                                             coroutineScope.launch {
@@ -332,16 +331,16 @@ fun Queue(
                                                         message =
                                                             resources.getString(
                                                                 R.string.removed_song_from_playlist,
-                                                                currentItem.mediaItem.metadata?.title,
+                                                                removedItem.metadata?.title,
                                                             ),
                                                         actionLabel = resources.getString(R.string.undo),
                                                         duration = SnackbarDuration.Short,
                                                     )
                                                 if (snackbarResult == SnackbarResult.ActionPerformed) {
-                                                    playerConnection.player.addMediaItem(currentItem.mediaItem)
-                                                    playerConnection.player.moveMediaItem(
-                                                        mutableQueueWindows.size,
-                                                        currentItem.firstPeriodIndex,
+                                                    val activePlayer = playerConnection.player
+                                                    activePlayer.addMediaItem(
+                                                        removedIndex.coerceAtMost(activePlayer.mediaItemCount),
+                                                        removedItem,
                                                     )
                                                 }
                                             }
@@ -356,7 +355,7 @@ fun Queue(
                             ) {
                                 MediaMetadataListItem(
                                     mediaMetadata = window.mediaItem.metadata!!,
-                                    isSelected = selection && window.mediaItem.metadata!! in selectedSongs,
+                                    isSelected = selection && selectedItems.any { it.uid == window.uid },
                                     isActive = index == currentWindowIndex,
                                     isPlaying = isPlaying,
                                     trailingContent = {
@@ -374,7 +373,7 @@ fun Queue(
                                         }
                                         IconButton(
                                             onClick = {
-                                                if (selectedSongs.isEmpty()) {
+                                                if (selectedItems.isEmpty()) {
                                                     // Normal (non-selection) tap: this song's own menu,
                                                     // which includes "Do not recommend".
                                                     menuState.show {
@@ -392,10 +391,9 @@ fun Queue(
                                                 } else {
                                                     menuState.show {
                                                         SelectionMediaMetadataMenu(
-                                                            songSelection = selectedSongs,
+                                                            songSelection = selectedItems.mapNotNull { it.mediaItem.metadata },
                                                             onDismiss = menuState::dismiss,
                                                             clearAction = {
-                                                                selectedSongs.clear()
                                                                 selectedItems.clear()
                                                             },
                                                             currentItems = selectedItems,
@@ -417,12 +415,8 @@ fun Queue(
                                             .combinedClickable(
                                                 onClick = {
                                                     if (selection) {
-                                                        if (window.mediaItem.metadata!! in selectedSongs) {
-                                                            selectedSongs.remove(window.mediaItem.metadata!!)
-                                                            selectedItems.remove(currentItem)
-                                                        } else {
-                                                            selectedSongs.add(window.mediaItem.metadata!!)
-                                                            selectedItems.add(currentItem)
+                                                        if (!selectedItems.removeAll { it.uid == window.uid }) {
+                                                            selectedItems.add(window)
                                                         }
                                                     } else {
                                                         if (index == currentWindowIndex) {
@@ -437,8 +431,8 @@ fun Queue(
                                                     if (!selection) {
                                                         selection = true
                                                     }
-                                                    selectedSongs.clear() // Clear all selections
-                                                    selectedSongs.add(window.mediaItem.metadata!!) // Select current item
+                                                    selectedItems.clear()
+                                                    selectedItems.add(window)
                                                 },
                                             ),
                                 )
@@ -617,10 +611,11 @@ fun Queue(
                             .height(48.dp),
                     verticalAlignment = Alignment.CenterVertically,
                 ) {
-                    val count = selectedSongs.size
+                    val count = selectedItems.size
                     IconButton(
                         onClick = {
                             selection = false
+                            selectedItems.clear()
                         },
                     ) {
                         Icon(
@@ -634,16 +629,9 @@ fun Queue(
                     )
                     IconButton(
                         onClick = {
-                            if (count == mutableQueueWindows.size) {
-                                selectedSongs.clear()
-                                selectedItems.clear()
-                            } else {
-                                queueWindows
-                                    .filter { it.mediaItem.metadata!! !in selectedSongs }
-                                    .forEach {
-                                        selectedSongs.add(it.mediaItem.metadata!!)
-                                        selectedItems.add(it)
-                                    }
+                            selectedItems.clear()
+                            if (count != mutableQueueWindows.size) {
+                                selectedItems.addAll(mutableQueueWindows)
                             }
                         },
                     ) {
@@ -664,10 +652,9 @@ fun Queue(
                         onClick = {
                             menuState.show {
                                 SelectionMediaMetadataMenu(
-                                    songSelection = selectedSongs,
+                                    songSelection = selectedItems.mapNotNull { it.mediaItem.metadata },
                                     onDismiss = menuState::dismiss,
                                     clearAction = {
-                                        selectedSongs.clear()
                                         selectedItems.clear()
                                     },
                                     currentItems = selectedItems,

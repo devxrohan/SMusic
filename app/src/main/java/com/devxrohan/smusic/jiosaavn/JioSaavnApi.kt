@@ -54,9 +54,10 @@ object JioSaavnApi {
         }
     }
 
-    suspend fun getStreamUrl(id: String): String? = withContext(Dispatchers.IO) {
+    suspend fun getStreamUrl(id: String, preferLowerQuality: Boolean = false): String? = withContext(Dispatchers.IO) {
         val mappedId = if (id.startsWith("JS:")) id else "JS:$id"
-        streamUrlCache[mappedId]?.let { return@withContext it }
+        val cacheKey = if (preferLowerQuality) "$mappedId:low" else mappedId
+        streamUrlCache[cacheKey]?.let { return@withContext it }
         val originalId = mappedId.removePrefix("JS:")
         
         try {
@@ -80,18 +81,20 @@ object JioSaavnApi {
                         val url = candidate.optString("url").takeIf { it.startsWith("http") } ?: continue
                         val quality = candidate.optString("quality")
                         val kbps = Regex("(\\d+)").find(quality)?.groupValues?.get(1)?.toIntOrNull() ?: -1
-                        if (quality.contains("320", ignoreCase = true)) {
+                        if (!preferLowerQuality && kbps == 320) {
                             bestUrl = url
                             bestKbps = 320
                             break
                         }
-                        if (kbps > bestKbps) {
+                        if (bestUrl == null ||
+                            (preferLowerQuality && kbps >= 0 && (bestKbps < 0 || kbps < bestKbps)) ||
+                            (!preferLowerQuality && kbps > bestKbps)) {
                             bestUrl = url
                             bestKbps = kbps
                         }
                     }
                     if (bestUrl != null) {
-                        streamUrlCache[mappedId] = bestUrl
+                        streamUrlCache[cacheKey] = bestUrl
                         return@withContext bestUrl
                     }
                 }

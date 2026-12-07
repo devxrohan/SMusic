@@ -871,6 +871,17 @@ object YouTube {
         check(response.status.value in 200..299) { "YouTube did not accept playback history (HTTP ${response.status.value})" }
     }
 
+    suspend fun musicVersionPairResponse(videoId: String): Result<String> = runCatching {
+        innerTube.next(
+            client = YouTubeClient.WEB_REMIX,
+            videoId = videoId,
+            playlistId = null,
+            playlistSetVideoId = null,
+            index = null,
+            params = null,
+        ).bodyAsText()
+    }
+
     suspend fun next(endpoint: WatchEndpoint, continuation: String? = null): Result<NextResult> = runCatching {
         val response = innerTube.next(
             WEB_REMIX,

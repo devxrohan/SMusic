@@ -42,7 +42,8 @@ internal class OverlapCrossfade(
 
     fun refresh() {
         refreshSilenceGate()
-        if (seconds() <= 0 || !main.playWhenReady || !allowed()) {
+        if (seconds() <= 0 || !main.playWhenReady || !allowed() ||
+            (mix?.isActive != true && (main.repeatMode == Player.REPEAT_MODE_ONE || !main.hasNextMediaItem()))) {
             watch?.cancel(); watch = null
             abort()
             return
@@ -115,29 +116,7 @@ internal class OverlapCrossfade(
                     outgoing.currentMediaItemIndex == next
                 if ((!stillNext() && !naturallyAdvanced) || !outgoing.playWhenReady ||
                     !incoming.isPlaying || !allowed()) return@launch
-                val items = (0 until outgoing.mediaItemCount).map(outgoing::getMediaItemAt)
-                val timeline = outgoing.currentTimeline
-                val order = IntArray(items.size)
-                var index = timeline.getFirstWindowIndex(outgoing.shuffleModeEnabled)
-                for (position in order.indices) {
-                    if (index == C.INDEX_UNSET) return@launch
-                    order[position] = index
-                    index = timeline.getNextWindowIndex(index, Player.REPEAT_MODE_OFF, outgoing.shuffleModeEnabled)
-                }
-                // Insert around the active item so its renderer keeps playing at the same position.
-                incoming.addMediaItems(0, items.take(next))
-                incoming.addMediaItems(items.drop(next + 1))
-                incoming.setShuffleOrder(androidx.media3.exoplayer.source.ShuffleOrder.DefaultShuffleOrder(order, 0L))
-                incoming.shuffleModeEnabled = outgoing.shuffleModeEnabled
-                incoming.repeatMode = outgoing.repeatMode
-                outgoing.removeListener(this@OverlapCrossfade)
-                outgoing.volume = 0f
-                incoming.volume = volume()
-                tail = null
-                main = incoming
-                incoming.addListener(this@OverlapCrossfade)
-                attempted = null
-                promote(outgoing, incoming)
+                promoteDeck(outgoing, incoming, next)
             } catch (e: CancellationException) { throw e }
             catch (_: Exception) { /* Keep the main player's normal transition on deck errors. */ }
             finally {
@@ -151,6 +130,32 @@ internal class OverlapCrossfade(
                 }
             }
         }
+    }
+
+    private fun promoteDeck(outgoing: ExoPlayer, incoming: ExoPlayer, next: Int) {
+        val items = (0 until outgoing.mediaItemCount).map(outgoing::getMediaItemAt)
+        val timeline = outgoing.currentTimeline
+        val order = IntArray(items.size)
+        var index = timeline.getFirstWindowIndex(outgoing.shuffleModeEnabled)
+        for (position in order.indices) {
+            if (index == C.INDEX_UNSET) return
+            order[position] = index
+            index = timeline.getNextWindowIndex(index, Player.REPEAT_MODE_OFF, outgoing.shuffleModeEnabled)
+        }
+        // Insert around the active item so its renderer keeps playing at the same position.
+        incoming.addMediaItems(0, items.take(next))
+        incoming.addMediaItems(items.drop(next + 1))
+        incoming.setShuffleOrder(androidx.media3.exoplayer.source.ShuffleOrder.DefaultShuffleOrder(order, 0L))
+        incoming.shuffleModeEnabled = outgoing.shuffleModeEnabled
+        incoming.repeatMode = outgoing.repeatMode
+        outgoing.removeListener(this@OverlapCrossfade)
+        outgoing.volume = 0f
+        incoming.volume = volume()
+        tail = null
+        main = incoming
+        incoming.addListener(this@OverlapCrossfade)
+        attempted = null
+        promote(outgoing, incoming)
     }
 
     override fun onEvents(player: Player, events: Player.Events) {

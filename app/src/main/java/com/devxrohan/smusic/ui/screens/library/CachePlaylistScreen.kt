@@ -111,7 +111,8 @@ fun CachePlaylistScreen(
     val playerCache = LocalPlayerConnection.current?.service?.playerCache
 
     val cachedSongIds = remember(playerCache) {
-        playerCache?.keys?.mapNotNull { it.toString() }?.toSet() ?: emptySet()
+        playerCache?.keys?.map { it.removeSuffix(com.devxrohan.smusic.utils.LOW_DATA_STREAM_SUFFIX)
+            .removeSuffix(com.devxrohan.smusic.utils.REFETCH_STREAM_SUFFIX) }?.toSet() ?: emptySet()
     }
 
     val allSongs = remember(events, cachedSongIds) {

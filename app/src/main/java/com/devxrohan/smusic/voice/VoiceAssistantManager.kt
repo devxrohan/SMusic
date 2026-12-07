@@ -20,6 +20,7 @@ import timber.log.Timber
 class VoiceAssistantManager(
     private val context: Context,
     private val onWakeWordHeard: ((String) -> Unit)? = null,
+    private val onMicrophonePermissionLost: (() -> Unit)? = null,
     private val onCommandRecognized: (VoiceCommand, String) -> Unit
 ) : RecognitionListener {
 
@@ -336,6 +337,7 @@ class VoiceAssistantManager(
                 Timber.w("Microphone permission missing; stopping voice assistant loop")
                 isRecognizing = false
                 stop()
+                onMicrophonePermissionLost?.invoke()
             }
             SpeechRecognizer.ERROR_NO_MATCH,
             SpeechRecognizer.ERROR_SPEECH_TIMEOUT -> {

@@ -2,6 +2,8 @@
 
 package com.devxrohan.smusic.ui.menu
 
+import com.devxrohan.smusic.utils.refetchTrackMetadata
+
 import com.devxrohan.smusic.utils.writeBackWithRetry
 import android.Manifest
 import android.content.Intent
@@ -697,14 +699,7 @@ fun SongMenu(
                 modifier = Modifier.clickable {
                     refetchIconDegree -= 360
                     scope.launch(Dispatchers.IO) {
-                        YouTube.queue(listOf(song.id)).onSuccess {
-                            val newSong = it.firstOrNull()
-                            if (newSong != null) {
-                                database.transaction {
-                                    update(song, newSong.toMediaMetadata())
-                                }
-                            }
-                        }
+                        database.refetchTrackMetadata(song.id)
                     }
                 }
             )

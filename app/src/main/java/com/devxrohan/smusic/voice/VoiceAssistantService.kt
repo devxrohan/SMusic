@@ -119,6 +119,10 @@ class VoiceAssistantService : Service() {
                 overlayManager?.showListening()
                 overlayManager?.updateSpokenText(text)
             },
+            onMicrophonePermissionLost = {
+                releaseWakeLock()
+                stopSelf()
+            },
             onCommandRecognized = { command, text ->
                 Timber.i("VoiceAssistantService received command: %s (from text: '%s')", command, text)
                 overlayManager?.updateSpokenText(text)
@@ -338,14 +342,14 @@ class VoiceAssistantService : Service() {
         _isServiceRunning.value = false
         instance = null
 
+        serviceScope.cancel()
+        releaseWakeLock()
         overlayManager?.hide()
         overlayManager = null
 
         voiceAssistantManager.destroy()
         actionExecutor.release()
-        releaseWakeLock()
         unbindMusicService()
-        serviceScope.cancel()
 
         super.onDestroy()
         Timber.d("VoiceAssistantService destroyed")

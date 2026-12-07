@@ -26,7 +26,6 @@ import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.unit.dp
 import androidx.core.net.toUri
-import androidx.media3.common.Player
 import androidx.media3.common.Timeline
 import androidx.media3.exoplayer.offline.Download
 import androidx.media3.exoplayer.offline.DownloadRequest
@@ -408,13 +407,9 @@ fun SelectionMediaMetadataMenu(
                 icon = R.drawable.delete,
                 title = R.string.delete,
             ) {
+                val selectedUids = currentItems.map { it.uid }
                 onDismiss()
-                var i = 0
-                currentItems.forEach { cur ->
-                    if (playerConnection.player.availableCommands.contains(Player.COMMAND_CHANGE_MEDIA_ITEMS)) {
-                        playerConnection.player.removeMediaItem(cur.firstPeriodIndex - i++)
-                    }
-                }
+                selectedUids.forEach { playerConnection.removeQueueEntry(it) }
                 clearAction()
             }
         }

@@ -72,7 +72,6 @@ import androidx.compose.runtime.mutableLongStateOf
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.rememberCoroutineScope
-import androidx.compose.runtime.rememberUpdatedState
 import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
@@ -95,8 +94,6 @@ import androidx.core.view.WindowCompat
 import androidx.lifecycle.Lifecycle
 import androidx.lifecycle.LifecycleEventObserver
 import androidx.lifecycle.lifecycleScope
-import androidx.media3.common.MediaItem
-import androidx.media3.common.Player
 import androidx.navigation.NavHostController
 import androidx.navigation.compose.NavHost
 import androidx.navigation.compose.currentBackStackEntryAsState
@@ -139,6 +136,7 @@ import com.devxrohan.smusic.constants.PlayerScreenStyleKey
 import com.devxrohan.smusic.constants.PlayerScreenStyle
 import com.devxrohan.smusic.ui.component.NamePreferenceManager
 import com.devxrohan.smusic.ui.component.NameProvider
+import com.devxrohan.smusic.ui.component.dismissedAnchor
 import com.devxrohan.smusic.ui.component.rememberBottomSheetState
 import com.devxrohan.smusic.ui.component.shimmer.ShimmerTheme
 import com.devxrohan.smusic.ui.menu.YouTubeSongMenu
@@ -287,10 +285,14 @@ class MainActivity : ComponentActivity() {
 
     override fun onCreate(savedInstanceState: Bundle?) {
 
+        if (android.os.Build.VERSION.SDK_INT < 31) {
+            setTheme(com.devxrohan.smusic.utils.LauncherIcon.current(this).legacySplashTheme)
+        }
         val splashScreen = installSplashScreen()
         splashScreen.setKeepOnScreenCondition { !com.devxrohan.smusic.App.isReady.value }
 
         super.onCreate(savedInstanceState)
+        com.devxrohan.smusic.utils.LauncherIcon.migrateRetiredSelection(this)
 
         // Remember if we were launched from a notification tap (cold start or already running).
         if (intent?.hasExtra("navigate_to") == true) updateNotifySuppressOnce = true
@@ -717,16 +719,8 @@ class MainActivity : ComponentActivity() {
                             val shouldShowNavigationBarForPlayer =
                                 !isAuthScreen && isTopLevelRoute(currentDestinationRoute)
 
-                            // The mini player is available on every page (tabs, library / settings sub-pages, artist,
-                            // album and playlist pages, ...) except the search tab / search results and the
-                            // auth / login screens.
-                            val isSearchRoute = currentDestinationRoute == Screens.Search.route ||
-                                currentDestinationRoute?.startsWith("search/") == true
                             val miniPlayerAllowed = currentDestinationRoute != null &&
-                                !isAuthScreen &&
-                                !isSearchRoute &&
-                                currentDestinationRoute != "youtube_login"
-                            val miniPlayerAllowedState = rememberUpdatedState(miniPlayerAllowed)
+                                !isAuthScreen && currentDestinationRoute != "youtube_login"
 
                             val playerBottomSheetState =
                                 rememberBottomSheetState(
@@ -762,12 +756,13 @@ class MainActivity : ComponentActivity() {
                                     shouldShowNavigationBar,
                                     navBarReservedHeight,
                                     navBarStyle,
+                                    miniPlayerAllowed,
                                     playerBottomSheetState.isDismissed
                                 ) {
                                     var bottom = bottomInset
                                     val isDocked = navBarStyle == NavBarStyle.WITHOUT_FLOATING
                                     if (shouldShowNavigationBar) bottom += navBarReservedHeight
-                                    if (!playerBottomSheetState.isDismissed) {
+                                    if (miniPlayerAllowed && !playerBottomSheetState.isDismissed) {
                                         bottom += MiniPlayerHeight
                                     } else if (isDocked && shouldShowNavigationBar) {
                                         // The docked surface is 72dp tall, but 64dp is reserved so the mini player
@@ -837,53 +832,23 @@ class MainActivity : ComponentActivity() {
                                 }
                             }
 
-                            LaunchedEffect(playerConnection) {
-                                val player = playerConnection?.player ?: return@LaunchedEffect
-                                if (player.currentMediaItem == null) {
-                                    if (!playerBottomSheetState.isDismissed) {
+                            LaunchedEffect(playerConnection, miniPlayerAllowed, playerBottomSheetState) {
+                                val connection = playerConnection
+                                if (!miniPlayerAllowed || connection == null) {
+                                    if (playerBottomSheetState.targetAnchor != dismissedAnchor) {
                                         playerBottomSheetState.dismiss()
                                     }
-                                } else {
-                                    if (playerBottomSheetState.isDismissed && miniPlayerAllowedState.value) {
+                                    return@LaunchedEffect
+                                }
+
+                                // Follow the same track state as the mini player, including player handoffs.
+                                connection.mediaMetadata.map { it != null }.distinctUntilChanged().collect { hasTrack ->
+                                    val isHiding = playerBottomSheetState.targetAnchor == dismissedAnchor
+                                    if (hasTrack && isHiding) {
                                         playerBottomSheetState.collapseSoft()
-                                    }
-                                }
-                            }
-
-                            // Hide the player sheet only where the mini player is not wanted (search, login screens)
-                            // without stopping playback; bring the collapsed mini player back everywhere else.
-                            LaunchedEffect(currentDestinationRoute, playerConnection) {
-                                val player = playerConnection?.player
-                                if (!miniPlayerAllowed) {
-                                    if (!playerBottomSheetState.isDismissed) {
+                                    } else if (!hasTrack && !isHiding) {
                                         playerBottomSheetState.dismiss()
                                     }
-                                } else if (player?.currentMediaItem != null && playerBottomSheetState.isDismissed) {
-                                    playerBottomSheetState.collapseSoft()
-                                }
-                            }
-
-                            DisposableEffect(playerConnection, playerBottomSheetState) {
-                                val player =
-                                    playerConnection?.player ?: return@DisposableEffect onDispose { }
-                                val listener =
-                                    object : Player.Listener {
-                                        override fun onMediaItemTransition(
-                                            mediaItem: MediaItem?,
-                                            reason: Int,
-                                        ) {
-                                            if (reason == Player.MEDIA_ITEM_TRANSITION_REASON_PLAYLIST_CHANGED &&
-                                                mediaItem != null &&
-                                                miniPlayerAllowedState.value &&
-                                                playerBottomSheetState.isDismissed
-                                            ) {
-                                                playerBottomSheetState.collapseSoft()
-                                            }
-                                        }
-                                    }
-                                player.addListener(listener)
-                                onDispose {
-                                    player.removeListener(listener)
                                 }
                             }
 

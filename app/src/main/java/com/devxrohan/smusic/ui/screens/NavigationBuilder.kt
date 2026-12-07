@@ -301,6 +301,9 @@ fun NavGraphBuilder.navigationBuilder(
     composable("settings/appearance") {
         AppearanceSettings(navController, scrollBehavior)
     }
+    composable("settings/appearance/app-icon") {
+        com.devxrohan.smusic.ui.screens.settings.LauncherIconScreen(navController)
+    }
     composable("settings/content") {
         ContentSettings(navController, scrollBehavior)
     }

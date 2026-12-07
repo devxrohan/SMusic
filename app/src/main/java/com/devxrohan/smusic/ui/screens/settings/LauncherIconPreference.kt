@@ -1,21 +1,26 @@
 package com.devxrohan.smusic.ui.screens.settings
 
-import android.content.Context
 import android.graphics.Bitmap
 import android.widget.Toast
 import androidx.activity.compose.rememberLauncherForActivityResult
 import androidx.activity.result.PickVisualMediaRequest
 import androidx.activity.result.contract.ActivityResultContracts
-import androidx.annotation.StringRes
 import androidx.compose.foundation.Image
 import androidx.compose.foundation.background
 import androidx.compose.foundation.layout.*
 import androidx.compose.foundation.lazy.grid.GridCells
+import androidx.compose.foundation.lazy.grid.GridItemSpan
 import androidx.compose.foundation.lazy.grid.LazyVerticalGrid
 import androidx.compose.foundation.lazy.grid.items
-import androidx.compose.foundation.selection.selectable
 import androidx.compose.foundation.selection.selectableGroup
 import androidx.compose.material3.AlertDialog
+import androidx.compose.material3.Button
+import androidx.compose.material3.ButtonDefaults
+import androidx.compose.material3.ExperimentalMaterial3Api
+import androidx.compose.material3.FilledTonalButton
+import androidx.compose.material3.Scaffold
+import androidx.compose.material3.Surface
+import androidx.compose.material3.TopAppBar
 import androidx.compose.material3.Icon
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Text
@@ -25,44 +30,49 @@ import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
+import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.ui.graphics.asImageBitmap
 import androidx.compose.ui.layout.ContentScale
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.res.painterResource
 import androidx.compose.ui.res.stringResource
-import androidx.compose.ui.semantics.Role
+import androidx.compose.ui.semantics.selected
+import androidx.compose.ui.semantics.semantics
+import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.dp
-import androidx.core.graphics.drawable.toBitmap
-import coil.compose.AsyncImage
-import coil.imageLoader
-import coil.request.ImageRequest
-import coil.request.SuccessResult
+import androidx.navigation.NavController
 import com.devxrohan.smusic.R
+import com.devxrohan.smusic.ui.component.AppIconButton
 import com.devxrohan.smusic.ui.component.PreferenceEntry
+import com.devxrohan.smusic.ui.component.rememberLauncherIcon
+import com.devxrohan.smusic.ui.utils.bottomSafeArea
+import com.devxrohan.smusic.utils.LauncherIcon
 import com.devxrohan.smusic.utils.LauncherPhotoShortcut
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
 
-private enum class SeasonalIcon(val filename: String, @StringRes val title: Int) {
-    Winter("winter", R.string.launcher_icon_winter),
-    Christmas("christmas", R.string.launcher_icon_christmas),
-    Summer("summer", R.string.launcher_icon_summer),
-    Autumn("autumn", R.string.launcher_icon_autumn);
-
-    fun request(context: Context): ImageRequest = ImageRequest.Builder(context)
-        .data("https://raw.githubusercontent.com/devxrohan/SMusic/main/docs/app-icons/$filename.webp")
-        .size(192)
-        .allowHardware(false)
-        .build()
+@Composable
+internal fun LauncherIconPreference(navController: NavController) {
+    val current = rememberLauncherIcon()
+    PreferenceEntry(
+        title = { Text(stringResource(R.string.launcher_icon)) },
+        description = stringResource(current.title),
+        icon = { LauncherArtwork(current, 28.dp) },
+        onClick = { navController.navigate("settings/appearance/app-icon") },
+    )
 }
 
+@OptIn(ExperimentalMaterial3Api::class)
 @Composable
-internal fun LauncherIconPreference() {
+internal fun LauncherIconScreen(navController: NavController) {
     val context = LocalContext.current
     val scope = rememberCoroutineScope()
-    var open by rememberSaveable { mutableStateOf(false) }
-    var selection by rememberSaveable { mutableStateOf<SeasonalIcon?>(null) }
+    var submitting by rememberSaveable { mutableStateOf(false) }
+    val current = rememberLauncherIcon()
+    var selection by rememberSaveable { mutableStateOf(current) }
+    val supportsShortcuts = remember(context) { LauncherPhotoShortcut.isSupported(context) }
     var photo by remember { mutableStateOf<Bitmap?>(null) }
     var loading by remember { mutableStateOf(false) }
     fun shortcutError() {
@@ -70,9 +80,7 @@ internal fun LauncherIconPreference() {
     }
     fun addShortcut(bitmap: Bitmap) {
         if (runCatching { LauncherPhotoShortcut.request(context, bitmap) }.getOrDefault(false)) {
-            open = false
             photo = null
-            selection = null
         } else {
             shortcutError()
         }
@@ -96,85 +104,105 @@ internal fun LauncherIconPreference() {
         }
     }
 
-    PreferenceEntry(
-        title = { Text(stringResource(R.string.launcher_icon)) },
-        description = stringResource(R.string.launcher_icon_description),
-        icon = { Icon(painterResource(R.drawable.palette), contentDescription = null) },
-        onClick = {
-            if (LauncherPhotoShortcut.isSupported(context)) {
-                open = true
-            } else {
-                Toast.makeText(context, R.string.launcher_icon_unsupported, Toast.LENGTH_SHORT).show()
-            }
+    Scaffold(
+        topBar = {
+            TopAppBar(
+                title = { Text(stringResource(R.string.launcher_icon)) },
+                navigationIcon = {
+                    AppIconButton(onClick = { navController.navigateUp() }) {
+                        Icon(painterResource(R.drawable.arrow_back), stringResource(R.string.back))
+                    }
+                },
+            )
         },
-    )
-
-    val chosen = selection
-    if (open && photo == null) {
-        AlertDialog(
-            onDismissRequest = { if (!loading) { open = false; selection = null } },
-            title = { Text(stringResource(R.string.launcher_icon)) },
-            text = {
-                Column(verticalArrangement = Arrangement.spacedBy(12.dp)) {
-                    Text(stringResource(R.string.launcher_icon_help))
-                    LazyVerticalGrid(
-                        columns = GridCells.Adaptive(94.dp),
-                        modifier = Modifier.fillMaxWidth().heightIn(max = 268.dp).selectableGroup(),
-                        horizontalArrangement = Arrangement.spacedBy(8.dp),
-                        verticalArrangement = Arrangement.spacedBy(8.dp),
+    ) { insets ->
+        LazyVerticalGrid(
+            columns = GridCells.Adaptive(130.dp),
+            modifier = Modifier.fillMaxSize().padding(insets).selectableGroup(),
+            contentPadding = PaddingValues(start = 20.dp, end = 20.dp, top = 12.dp, bottom = 24.dp + bottomSafeArea()),
+            horizontalArrangement = Arrangement.spacedBy(10.dp),
+            verticalArrangement = Arrangement.spacedBy(10.dp),
+        ) {
+            item(span = { GridItemSpan(maxLineSpan) }) {
+                Surface(
+                    shape = MaterialTheme.shapes.large,
+                    color = MaterialTheme.colorScheme.surfaceContainer,
+                ) {
+                    Column(
+                        Modifier.fillMaxWidth().padding(20.dp),
+                        horizontalAlignment = Alignment.CenterHorizontally,
+                        verticalArrangement = Arrangement.spacedBy(10.dp),
                     ) {
-                        items(SeasonalIcon.entries, key = SeasonalIcon::name) { icon ->
-                            val request = remember(context, icon) { icon.request(context) }
-                            val selected = icon == chosen
-                            Column(
-                                modifier = Modifier.clip(MaterialTheme.shapes.medium)
-                                    .background(if (selected) MaterialTheme.colorScheme.secondaryContainer
-                                        else MaterialTheme.colorScheme.surfaceContainerHighest)
-                                    .selectable(selected, enabled = !loading, role = Role.RadioButton) { selection = icon }
-                                    .padding(8.dp),
-                                horizontalAlignment = Alignment.CenterHorizontally,
-                                verticalArrangement = Arrangement.spacedBy(4.dp),
-                            ) {
-                                AsyncImage(
-                                    model = request,
-                                    contentDescription = null,
-                                    placeholder = painterResource(R.mipmap.ic_launcher_foreground),
-                                    error = painterResource(R.mipmap.ic_launcher_foreground),
-                                    modifier = Modifier.size(58.dp).clip(MaterialTheme.shapes.small),
-                                    contentScale = ContentScale.Fit,
-                                )
-                                Text(stringResource(icon.title), style = MaterialTheme.typography.labelMedium)
-                            }
+                        LauncherArtwork(selection, 88.dp)
+                        Text(stringResource(selection.title), style = MaterialTheme.typography.titleMedium)
+                        Text(
+                            stringResource(R.string.launcher_icon_help),
+                            style = MaterialTheme.typography.bodySmall,
+                            color = MaterialTheme.colorScheme.onSurfaceVariant,
+                        )
+                        Button(
+                            modifier = Modifier.fillMaxWidth(),
+                            enabled = selection != current,
+                            onClick = {
+                                runCatching { selection.apply(context) }.onFailure {
+                                    selection = LauncherIcon.current(context)
+                                    Toast.makeText(context, R.string.launcher_icon_apply_error, Toast.LENGTH_SHORT).show()
+                                }
+                            },
+                        ) {
+                            Text(stringResource(if (selection == current) R.string.launcher_icon_active else R.string.launcher_icon_apply))
                         }
                     }
-                    TextButton(enabled = !loading, onClick = {
-                        picker.launch(PickVisualMediaRequest(ActivityResultContracts.PickVisualMedia.ImageOnly))
-                    }) { Text(stringResource(R.string.launcher_icon_photo)) }
                 }
-            },
-            confirmButton = {
-                TextButton(enabled = chosen != null && !loading, onClick = {
-                    if (chosen != null) scope.launch {
-                        loading = true
-                        try {
-                            val result = context.imageLoader.execute(chosen.request(context)) as? SuccessResult
-                            val downloaded = result?.drawable?.toBitmap(192, 192, Bitmap.Config.ARGB_8888)
-                            if (downloaded == null) shortcutError() else addShortcut(downloaded)
-                        } finally {
-                            loading = false
-                        }
+            }
+            items(LauncherIcon.entries, key = LauncherIcon::name) { icon ->
+                val isSelected = icon == selection
+                FilledTonalButton(
+                    onClick = { selection = icon },
+                    modifier = Modifier.fillMaxWidth().semantics { selected = isSelected },
+                    shape = MaterialTheme.shapes.medium,
+                    colors = if (isSelected) {
+                        ButtonDefaults.filledTonalButtonColors(
+                            containerColor = MaterialTheme.colorScheme.primaryContainer,
+                            contentColor = MaterialTheme.colorScheme.onPrimaryContainer,
+                        )
+                    } else {
+                        ButtonDefaults.filledTonalButtonColors()
+                    },
+                    contentPadding = PaddingValues(vertical = 12.dp, horizontal = 8.dp),
+                ) {
+                    Column(
+                        horizontalAlignment = Alignment.CenterHorizontally,
+                        verticalArrangement = Arrangement.spacedBy(6.dp),
+                    ) {
+                        LauncherArtwork(icon, 52.dp)
+                        Text(stringResource(icon.title), style = MaterialTheme.typography.labelLarge)
                     }
-                }) {
-                    Text(stringResource(if (loading) R.string.launcher_icon_loading else R.string.launcher_icon_add_shortcut))
                 }
-            },
-            dismissButton = {
-                TextButton(enabled = !loading, onClick = { open = false; selection = null }) {
-                    Text(stringResource(R.string.cancel))
+            }
+            item(span = { GridItemSpan(maxLineSpan) }) {
+                Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
+                    FilledTonalButton(
+                        modifier = Modifier.fillMaxWidth(),
+                        enabled = !loading && supportsShortcuts,
+                        onClick = {
+                            picker.launch(PickVisualMediaRequest(ActivityResultContracts.PickVisualMedia.ImageOnly))
+                        },
+                    ) { Text(stringResource(R.string.launcher_icon_photo)) }
+                    if (!supportsShortcuts) {
+                        Text(stringResource(R.string.launcher_icon_unsupported), style = MaterialTheme.typography.bodySmall)
+                    }
+                    FilledTonalButton(
+                        modifier = Modifier.fillMaxWidth(),
+                        enabled = !loading,
+                        onClick = { submitting = true },
+                    ) { Text(stringResource(R.string.launcher_submit_title)) }
                 }
-            },
-        )
+            }
+        }
     }
+
+    if (submitting) CommunityIconSubmissionDialog(onDismiss = { submitting = false })
 
     photo?.let { bitmap ->
         AlertDialog(
@@ -187,9 +215,27 @@ internal fun LauncherIconPreference() {
                 }
             },
             confirmButton = {
-                TextButton(onClick = { addShortcut(bitmap) }) { Text(stringResource(R.string.launcher_icon_add_shortcut)) }
+                Button(onClick = { addShortcut(bitmap) }) { Text(stringResource(R.string.launcher_icon_add_shortcut)) }
             },
             dismissButton = { TextButton(onClick = { photo = null }) { Text(stringResource(R.string.cancel)) } },
         )
     }
+}
+
+
+@Composable
+private fun LauncherArtwork(icon: LauncherIcon, size: Dp) {
+    Image(
+        painter = painterResource(icon.preview),
+        contentDescription = null,
+        modifier = Modifier.size(size).clip(MaterialTheme.shapes.small)
+            .background(if (icon == LauncherIcon.Original) Color.Black else Color.Transparent)
+            .graphicsLayer {
+                // Show the 72 dp viewport inside the 108 dp adaptive artwork.
+                val viewportScale = if (icon == LauncherIcon.Original) 1f else 1.5f
+                scaleX = viewportScale
+                scaleY = viewportScale
+            },
+        contentScale = ContentScale.Fit,
+    )
 }

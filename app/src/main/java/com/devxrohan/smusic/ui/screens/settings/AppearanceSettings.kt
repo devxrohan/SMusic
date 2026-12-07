@@ -232,7 +232,7 @@ fun AppearanceSettings(
                                 },
                             )
                         },
-                        { LauncherIconPreference() },
+                        { LauncherIconPreference(navController) },
                     )
                 )
 

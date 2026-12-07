@@ -63,6 +63,8 @@ import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.graphics.ColorFilter
+import androidx.compose.ui.graphics.luminance
 import androidx.compose.ui.layout.ContentScale
 import androidx.compose.ui.platform.LocalContext
 import com.devxrohan.smusic.utils.dataStore
@@ -75,6 +77,8 @@ import coil.request.ImageRequest
 import com.devxrohan.smusic.LocalDatabase
 import com.devxrohan.smusic.R
 import com.devxrohan.smusic.constants.HomeHeaderStyle
+import com.devxrohan.smusic.ui.component.rememberLauncherIcon
+import com.devxrohan.smusic.utils.LauncherIcon
 import com.devxrohan.smusic.utils.rememberPreference
 import com.devxrohan.smusic.utils.signOutYouTubeAccount
 import kotlinx.coroutines.Dispatchers
@@ -127,13 +131,7 @@ fun ModernHomeTopBarInline(
                 modifier = Modifier.weight(1f),
                 verticalAlignment = Alignment.CenterVertically
             ) {
-                Image(
-                    painter = painterResource(R.drawable.smusic_logo),
-                    contentDescription = null,
-                    modifier = Modifier
-                        .size(28.dp)
-                        .clip(RoundedCornerShape(6.dp))
-                )
+                HomeBrandMark()
                 Text(
                     text = "S",
                     style = MaterialTheme.typography.headlineMedium,
@@ -431,4 +429,24 @@ fun AnimatedBeatsRing(
             )
         }
     }
+}
+
+@Composable
+private fun HomeBrandMark() {
+    val isDark = MaterialTheme.colorScheme.background.luminance() < 0.5f
+    val tint = when (rememberLauncherIcon()) {
+        LauncherIcon.Original -> null
+        LauncherIcon.RoseGlass -> if (isDark) Color(0xFFF6A4C7) else Color(0xFF8E2758)
+        LauncherIcon.FrostGlass -> if (isDark) Color(0xFF9AD9FF) else Color(0xFF285D91)
+        LauncherIcon.ObsidianGlass -> if (isDark) Color(0xFFD4B5F6) else Color(0xFF58417B)
+        LauncherIcon.CyanNeon -> if (isDark) Color(0xFF75F1FC) else Color(0xFF006A77)
+        LauncherIcon.Ultraviolet -> if (isDark) Color(0xFFBD9BFF) else Color(0xFF5D2EA1)
+        LauncherIcon.StudioSilver -> if (isDark) Color(0xFFC8CFDD) else Color(0xFF566172)
+    }
+    Image(
+        painter = painterResource(R.drawable.smusic_logo),
+        contentDescription = null,
+        colorFilter = tint?.let { ColorFilter.tint(it) },
+        modifier = Modifier.size(28.dp).clip(CircleShape),
+    )
 }

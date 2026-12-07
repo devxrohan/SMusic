@@ -1,7 +1,6 @@
 package com.devxrohan.smusic.ui.screens.library
 
 import androidx.compose.foundation.layout.*
-import androidx.compose.foundation.text.KeyboardOptions
 import androidx.compose.material3.*
 import androidx.compose.runtime.*
 import androidx.compose.ui.Modifier
@@ -10,7 +9,6 @@ import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.res.painterResource
 import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.text.font.FontWeight
-import androidx.compose.ui.text.input.KeyboardType
 import androidx.compose.ui.unit.dp
 import com.devxrohan.smusic.LocalDatabase
 import com.devxrohan.smusic.R
@@ -19,6 +17,7 @@ import com.devxrohan.smusic.db.entities.PlaylistSongMap
 import com.devxrohan.smusic.innertube.YouTube
 import com.devxrohan.smusic.innertube.utils.completed
 import com.devxrohan.smusic.models.toMediaMetadata
+import com.devxrohan.smusic.ui.component.UrlTextField
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.flow.first
 import kotlinx.coroutines.launch
@@ -89,14 +88,11 @@ fun YouTubeImportDialog(
                         style = MaterialTheme.typography.bodySmall,
                         color = MaterialTheme.colorScheme.onSurfaceVariant
                     )
-                    OutlinedTextField(
+                    UrlTextField(
                         value = url,
                         onValueChange = { url = it },
                         label = { Text(stringResource(R.string.ui_youtube_playlist_link)) },
-                        placeholder = { Text("https://www.youtube.com/playlist?list=...") },
-                        keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Uri),
-                        modifier = Modifier.fillMaxWidth(),
-                        singleLine = true
+                        placeholder = "https://www.youtube.com/playlist?list=…",
                     )
                 }
             }

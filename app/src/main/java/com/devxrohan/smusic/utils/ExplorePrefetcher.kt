@@ -33,6 +33,10 @@ object ExplorePrefetcher {
     private val identityGate = Mutex()
     private val metadataGate = Mutex()
     private var identityWaited = false
+    private var diskCacheLoaded = false
+    @Volatile private var metadataSavedAt = 0L
+    private var persistedArtwork: Map<String, String> = emptyMap()
+    private var persistedMetadataAt = 0L
     private val urgent = ArrayDeque<MoodAndGenres.Item>() // on screen right now
     private val queued = HashSet<String>()
     private val fresh = ConcurrentHashMap<String, String>()
@@ -75,7 +79,6 @@ object ExplorePrefetcher {
 
     fun retry() {
         failedLookups.clear()
-        sections.value = null
         scope.launch { load(force = true) }
     }
 
@@ -97,20 +100,32 @@ object ExplorePrefetcher {
     }
 
     private suspend fun load(force: Boolean) = metadataGate.withLock {
-        val cache = if (force) null else readCache()
-        if (cache != null) {
-            artwork.value = cache.artwork
-            sections.value = cache.sections
+        if (!diskCacheLoaded) {
+            diskCacheLoaded = true
+            readCache()?.let { cache ->
+                artwork.value = cache.artwork
+                sections.value = cache.sections
+                metadataSavedAt = cache.savedAt
+                synchronized(this) {
+                    persistedArtwork = cache.artwork
+                    persistedMetadataAt = cache.savedAt
+                }
+            }
         }
 
-        val upToDate = cache != null && System.currentTimeMillis() - cache.savedAt < LIST_TTL_MS
+        val upToDate = !force && metadataSavedAt > 0L &&
+            System.currentTimeMillis() - metadataSavedAt < LIST_TTL_MS
         if (upToDate || (!visible && !force)) return@withLock
 
+        if (force && sections.value.isNullOrEmpty()) sections.value = null
         awaitNetworkIdentity()
         val fetched = YouTube.moodAndGenres().onFailure { reportException(it) }.getOrNull()
         if (fetched != null) {
-            sections.value = fetched
-            writeCache()
+            synchronized(this) {
+                sections.value = fetched
+                metadataSavedAt = System.currentTimeMillis()
+                writeCache()
+            }
         } else if (sections.value == null) {
             // Nothing cached and the request failed: stop the skeleton, the UI offers a retry.
             sections.value = emptyList()
@@ -205,6 +220,7 @@ object ExplorePrefetcher {
                         MoodAndGenres.Item(
                             title = o.getString("t"),
                             stripeColor = o.getLong("c"),
+                            thumbnailUrl = o.optString("image").takeIf { it.isNotBlank() },
                             endpoint = BrowseEndpoint(
                                 browseId = o.getString("b"),
                                 params = o.optString("p").takeIf { it.isNotBlank() },
@@ -224,6 +240,9 @@ object ExplorePrefetcher {
     @Synchronized
     private fun writeCache() {
         val list = sections.value?.takeIf { it.isNotEmpty() } ?: return
+        val savedAt = metadataSavedAt
+        val urls = artwork.value + fresh
+        if (persistedMetadataAt == savedAt && persistedArtwork == urls) return
         runCatching {
             val arr = JSONArray()
             list.forEach { section ->
@@ -234,21 +253,25 @@ object ExplorePrefetcher {
                             .put("t", item.title)
                             .put("c", item.stripeColor)
                             .put("b", item.endpoint.browseId)
-                            .put("p", item.endpoint.params.orEmpty()),
+                            .put("p", item.endpoint.params.orEmpty())
+                            .put("image", item.thumbnailUrl.orEmpty()),
                     )
                 }
                 arr.put(JSONObject().put("title", section.title).put("items", items))
             }
             val art = JSONObject()
-            (artwork.value + fresh).forEach { (k, v) -> art.put(k, v) }
+            urls.forEach { (k, v) -> art.put(k, v) }
             val root = JSONObject()
                 .put("v", CACHE_VERSION)
-                .put("savedAt", System.currentTimeMillis())
+                .put("savedAt", savedAt)
                 .put("sections", arr)
                 .put("art", art)
             val tmp = File(cacheFile.parentFile, "$CACHE_FILE.tmp")
             tmp.writeText(root.toString())
-            tmp.renameTo(cacheFile)
+            if (tmp.renameTo(cacheFile)) {
+                persistedMetadataAt = savedAt
+                persistedArtwork = urls
+            }
         }
     }
 

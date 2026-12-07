@@ -254,6 +254,7 @@ fun TextFieldDialog(
     isInputValid: (String) -> Boolean = { it.isNotEmpty() },
     onDone: (String) -> Unit,
     onDismiss: () -> Unit,
+    urlLabel: (@Composable () -> Unit)? = null,
     extraContent: (@Composable () -> Unit)? = null,
 ) {
     val (textFieldValue, onTextFieldValueChange) =
@@ -294,7 +295,14 @@ fun TextFieldDialog(
             }
         },
     ) {
-        TextField(
+        if (urlLabel != null) {
+            UrlTextField(
+                value = textFieldValue.text,
+                onValueChange = { onTextFieldValueChange(TextFieldValue(it)) },
+                label = urlLabel,
+                modifier = Modifier.weight(weight = 1f, fill = false).focusRequester(focusRequester),
+            )
+        } else TextField(
             value = textFieldValue,
             onValueChange = onTextFieldValueChange,
             placeholder = placeholder,

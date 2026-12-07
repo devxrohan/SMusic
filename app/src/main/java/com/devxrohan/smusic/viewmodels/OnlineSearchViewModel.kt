@@ -19,10 +19,12 @@ import com.devxrohan.smusic.innertube.YouTube
 import com.devxrohan.smusic.innertube.models.filterExplicit
 import com.devxrohan.smusic.innertube.models.filterVideo
 import com.devxrohan.smusic.innertube.pages.SearchSummaryPage
+import com.devxrohan.smusic.constants.HideAiGeneratedSongsKey
 import com.devxrohan.smusic.constants.HideExplicitKey
 import com.devxrohan.smusic.constants.HideVideoKey
 import com.devxrohan.smusic.models.ItemsPage
 import com.devxrohan.smusic.utils.dataStore
+import com.devxrohan.smusic.utils.filterCommunityAiSongs
 import com.devxrohan.smusic.utils.getSuspend
 import com.devxrohan.smusic.utils.get
 import com.devxrohan.smusic.utils.reportException
@@ -48,6 +50,7 @@ constructor(
         viewModelScope.launch {
             val musicProvider = context.dataStore.getSuspend(com.devxrohan.smusic.constants.MusicProviderKey, "YT")
             filter.collect { filter ->
+                val hideAiSongs = context.dataStore.getSuspend(HideAiGeneratedSongsKey, true)
                 if (filter == null) {
                     if (summaryPage == null) {
                         if (musicProvider == "JIOSAAVN") {
@@ -57,7 +60,7 @@ constructor(
                                         summaries = listOf(
                                             com.devxrohan.smusic.innertube.pages.SearchSummary(
                                                 title = "Songs",
-                                                items = songs
+                                                items = songs.filterCommunityAiSongs(context, hideAiSongs)
                                             )
                                         )
                                     )
@@ -68,7 +71,12 @@ constructor(
                             YouTube
                                 .searchSummary(query)
                                 .onSuccess {
-                                    summaryPage = it.filterExplicit(context.dataStore.getSuspend(HideExplicitKey, false)).filterVideo(context.dataStore.getSuspend(HideVideoKey, false))
+                                    val filtered = it.filterExplicit(context.dataStore.getSuspend(HideExplicitKey, false))
+                                        .filterVideo(context.dataStore.getSuspend(HideVideoKey, false))
+                                    summaryPage = filtered.copy(summaries = filtered.summaries.mapNotNull { section ->
+                                        val items = section.items.filterCommunityAiSongs(context, hideAiSongs)
+                                        section.copy(items = items).takeIf { items.isNotEmpty() }
+                                    })
                                 }.onFailure {
                                     reportException(it)
                                 }
@@ -80,7 +88,7 @@ constructor(
                             if (filter == YouTube.SearchFilter.FILTER_SONG) {
                                 com.devxrohan.smusic.jiosaavn.JioSaavnApi.searchSongs(query)
                                     .onSuccess { songs ->
-                                        viewStateMap[filter.value] = ItemsPage(songs, null)
+                                        viewStateMap[filter.value] = ItemsPage(songs.filterCommunityAiSongs(context, hideAiSongs), null)
                                     }.onFailure {
                                         reportException(it)
                                     }
@@ -95,6 +103,7 @@ constructor(
                                         ItemsPage(
                                             result.items
                                                 .distinctBy { it.id }
+                                                .filterCommunityAiSongs(context, hideAiSongs)
                                                 .filterExplicit(
                                                     context.dataStore.getSuspend(HideExplicitKey, false)
                                                 ).filterVideo(context.dataStore.getSuspend(HideVideoKey, false)),
@@ -120,7 +129,9 @@ constructor(
                 val searchResult =
                     YouTube.searchContinuation(continuation).getOrNull() ?: return@launch
                 viewStateMap[filter] = ItemsPage(
-                    (viewState.items + searchResult.items).distinctBy { it.id },
+                    (viewState.items + searchResult.items
+                        .filterCommunityAiSongs(context, context.dataStore.getSuspend(HideAiGeneratedSongsKey, true)))
+                        .distinctBy { it.id },
                     searchResult.continuation
                 )
             }

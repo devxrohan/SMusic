@@ -15,12 +15,14 @@ import com.devxrohan.smusic.innertube.models.SearchSuggestions
 import com.devxrohan.smusic.innertube.models.YTItem
 import com.devxrohan.smusic.innertube.models.filterExplicit
 import com.devxrohan.smusic.innertube.models.filterVideo
+import com.devxrohan.smusic.constants.HideAiGeneratedSongsKey
 import com.devxrohan.smusic.constants.HideExplicitKey
 import com.devxrohan.smusic.constants.HideVideoKey
 import com.devxrohan.smusic.db.MusicDatabase
 import com.devxrohan.smusic.db.entities.SearchHistory
 import com.devxrohan.smusic.db.migrateSearchHistoryToLocalOnly
 import com.devxrohan.smusic.utils.dataStore
+import com.devxrohan.smusic.utils.filterCommunityAiSongs
 import com.devxrohan.smusic.utils.getSuspend
 import com.devxrohan.smusic.utils.get
 import dagger.hilt.android.lifecycle.HiltViewModel
@@ -92,6 +94,7 @@ constructor(
                             .orEmpty(),
                         items = result
                             ?.recommendedItems
+                            ?.filterCommunityAiSongs(context, context.dataStore.getSuspend(HideAiGeneratedSongsKey, true), allowLookup = false)
                             ?.filterExplicit(context.dataStore.getSuspend(HideExplicitKey, false))
                             ?.filterVideo(context.dataStore.getSuspend(HideVideoKey, false))
                             .orEmpty(),

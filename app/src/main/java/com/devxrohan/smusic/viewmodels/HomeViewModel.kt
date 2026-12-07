@@ -27,7 +27,12 @@ import com.devxrohan.smusic.models.SimilarRecommendation
 import com.devxrohan.smusic.playback.DownloadUtil
 import androidx.media3.exoplayer.offline.Download
 import com.devxrohan.smusic.constants.InnerTubeCookieKey
+import com.devxrohan.smusic.constants.HideAiGeneratedSongsKey
 import com.devxrohan.smusic.utils.dataStore
+import com.devxrohan.smusic.utils.CommunityAiChannels
+import com.devxrohan.smusic.utils.filterAiGeneratedSongs
+import com.devxrohan.smusic.utils.toCommunityAiVideo
+import com.devxrohan.smusic.utils.isLabeledAiGenerated
 import com.devxrohan.smusic.utils.AccountSyncGate
 import com.devxrohan.smusic.utils.getSuspend
 import com.devxrohan.smusic.utils.get
@@ -146,6 +151,7 @@ class HomeViewModel @Inject constructor(
     /** Refreshes Home for the current account mode while keeping authenticated source ordering intact. */
     private suspend fun loadAll(progressive: Boolean, onFirstPaint: (() -> Unit)? = null) = coroutineScope {
         val epoch = sessionEpoch
+        val hideAiSongs = context.dataStore.getSuspend(HideAiGeneratedSongsKey, true)
         val session = readSession()
         val isGuest = !session.signedIn
         val isJio = session.isJioSaavn
@@ -220,6 +226,7 @@ class HomeViewModel @Inject constructor(
             .filter { providerMatches(it, isJio) }
             .mapNotNull { id -> attempt { database.song(id).first() }.getOrNull() }
         val newQuickPicks = (databaseQuickPicks + playedFallback + downloadedQuickPicks)
+            .filterNot { hideAiSongs && isLabeledAiGenerated(it.title, it.artists.map { artist -> artist.name }) }
             .distinctBy { it.id }.shuffled(homeRandom).take(20)
         publish {
             quickPicks.value = newQuickPicks
@@ -297,6 +304,14 @@ class HomeViewModel @Inject constructor(
 
             // --- Similar To rows (+ Pulse ranking, de-duplicated across rows). Pulse row in both modes. ---
             val canonicalKeys = HashSet<String>()
+            val sourceAiTracks = HashSet<String>()
+            suspend fun checkChannels(sections: List<HomePage.Section>) {
+                if (hideAiSongs) {
+                    val videos = sections.flatMap { it.items }.filterIsInstance<SongItem>()
+                        .map(SongItem::toCommunityAiVideo)
+                    sourceAiTracks += CommunityAiChannels.matches(context, videos)
+                }
+            }
             fun norm(value: String) = java.text.Normalizer.normalize(value, java.text.Normalizer.Form.NFD)
                 .replace(Regex("\\p{M}+"), "")
                 .lowercase()
@@ -313,9 +328,10 @@ class HomeViewModel @Inject constructor(
             }
             suspend fun buildSimilar(raw: List<SimilarRecommendation>): List<SimilarRecommendation> = raw.mapNotNull { rec ->
                 attempt {
-                    discoverPool.addAll(rec.items)
-                    pulseEngine.learnRelated(rec.title, rec.items)
-                    val candidates = pulseEngine.rankSimilar(rec.items, pulseUsedIds, limit = 20)
+                    val items = rec.items.filterAiGeneratedSongs(hideAiSongs)
+                    discoverPool.addAll(items)
+                    pulseEngine.learnRelated(rec.title, items)
+                    val candidates = pulseEngine.rankSimilar(items, pulseUsedIds, limit = 20)
                     val unique = candidates.filter { canonicalKeys.add(canonicalKey(it)) }.take(12)
                     if (unique.size < 6) null else rec.copy(items = unique)
                 }.getOrNull()
@@ -337,7 +353,8 @@ class HomeViewModel @Inject constructor(
             // --- Home feed ---
             suspend fun prepareSections(sections: List<HomePage.Section>, rotate: Int): List<HomePage.Section> =
                 sections.filterNot { quickPicksTitle.containsMatchIn(it.title) }.mapNotNull { section ->
-                    val distinctItems = section.items.distinctBy(::canonicalKey)
+                    val distinctItems = section.items.filterAiGeneratedSongs(hideAiSongs)
+                        .filterNot { it is SongItem && it.id in sourceAiTracks }.distinctBy(::canonicalKey)
                     if (distinctItems.isEmpty()) null
                     else if (section.isList) section.copy(items = distinctItems)
                     else {
@@ -357,13 +374,15 @@ class HomeViewModel @Inject constructor(
             var activePage: HomePage? = firstPage
             suspend fun handleFirstPage(page: HomePage) {
                 var sections = page.sections
+                checkChannels(sections)
                 var realQuickPicks: List<SongItem> = emptyList()
                 val actualQuickPicks = sections.firstOrNull { quickPicksTitle.containsMatchIn(it.title) }
                 if (!isGuest) {
                     // Signed-in YouTube's own Quick picks is a dedicated row, never duplicated in the feed.
                     val qp = findQuickPicksSection(sections)
                     if (qp != null) {
-                        val picks = qp.items.filterIsInstance<SongItem>().distinctBy { it.id }.take(24)
+                        val picks = qp.items.filterIsInstance<SongItem>().filterAiGeneratedSongs(hideAiSongs)
+                            .filterNot { it.id in sourceAiTracks }.distinctBy { it.id }.take(24)
                         realQuickPicks = pulseEngine.rankForRadio(picks, { it.id }, { it.artists.mapNotNull { artist -> artist.id } })
                         sections = sections.filterNot { it === qp }
                     }
@@ -458,6 +477,7 @@ class HomeViewModel @Inject constructor(
                     val next = withTimeoutOrNull(7_000) {
                         YouTube.homeMore(token!!, maxContinuations = 1).onFailure { reportException(it) }.getOrNull()
                     } ?: break
+                    checkChannels(next.sections)
                     val prepared = prepareSections(next.sections, cycle + pageIndex + 1)
                     publish {
                         val current = homePage.value

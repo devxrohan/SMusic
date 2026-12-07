@@ -79,6 +79,8 @@ val EnableYouTubeSubtitleLyricsKey = booleanPreferencesKey("enableYouTubeSubtitl
 val EnableYouTubeMusicLyricsKey = booleanPreferencesKey("enableYouTubeMusicLyrics")
 val MusicProviderKey = stringPreferencesKey("musicProvider")
 val HideExplicitKey = booleanPreferencesKey("hideExplicit")
+val HideAiGeneratedSongsKey = booleanPreferencesKey("hideAiGeneratedSongs")
+val SponsorBlockEnabledKey = booleanPreferencesKey("sponsorBlockEnabled")
 val LastNewReleaseCheckKey = longPreferencesKey("last_new_release_check")
 val SkippedUpdateVersionCodeKey = intPreferencesKey("skipped_update_version_code")
 val EnableUpdateNotificationKey = booleanPreferencesKey("enable_update_notification")
@@ -115,6 +117,9 @@ val ProxyTypeKey = stringPreferencesKey("proxyType")
 val YtmSyncKey = booleanPreferencesKey("ytmSync")
 
 val AudioQualityKey = stringPreferencesKey("audioQuality")
+val WifiAudioQualityKey = stringPreferencesKey("wifiAudioQuality")
+val MobileAudioQualityKey = stringPreferencesKey("mobileAudioQuality")
+val SpotifyCanvasKey = booleanPreferencesKey("animatedArtwork")
 // Independent quality preference for offline downloads; does not alter streaming quality.
 val DownloadQualityKey = stringPreferencesKey("downloadQuality")
 

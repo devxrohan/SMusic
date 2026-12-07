@@ -227,6 +227,7 @@ fun EditTextPreference(
     singleLine: Boolean = true,
     isInputValid: (String) -> Boolean = { it.isNotEmpty() },
     isEnabled: Boolean = true,
+    urlInput: Boolean = false,
 ) {
     var showDialog by remember {
         mutableStateOf(false)
@@ -243,6 +244,7 @@ fun EditTextPreference(
             isInputValid = isInputValid,
             onDone = onValueChange,
             onDismiss = { showDialog = false },
+            urlLabel = title.takeIf { urlInput },
         )
     }
 

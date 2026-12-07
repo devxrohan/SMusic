@@ -487,7 +487,8 @@ fun AiSettings(
                             title = { Text(stringResource(R.string.ui_base_url)) },
                             icon = { Icon(painterResource(R.drawable.language), contentDescription = null) },
                             value = openRouterBaseUrl,
-                            onValueChange = { openRouterBaseUrl = it }
+                            onValueChange = { openRouterBaseUrl = it },
+                            urlInput = true,
                         )
                     }
                 }

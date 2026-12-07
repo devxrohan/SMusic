@@ -40,7 +40,9 @@ import com.devxrohan.smusic.constants.EnablePortatoLyricsKey
 import com.devxrohan.smusic.constants.EnableBetterLyricsKey
 import com.devxrohan.smusic.constants.EnableYouTubeSubtitleLyricsKey
 import com.devxrohan.smusic.constants.EnableYouTubeMusicLyricsKey
+import com.devxrohan.smusic.constants.HideAiGeneratedSongsKey
 import com.devxrohan.smusic.constants.HideExplicitKey
+import com.devxrohan.smusic.constants.SponsorBlockEnabledKey
 import com.devxrohan.smusic.constants.HistoryDuration
 import com.devxrohan.smusic.constants.LanguageCodeToName
 import com.devxrohan.smusic.constants.ProxyEnabledKey
@@ -89,6 +91,8 @@ fun ContentSettings(
         key = HideExplicitKey,
         defaultValue = false
     )
+    val (hideAiSongs, onHideAiSongsChange) = rememberPreference(HideAiGeneratedSongsKey, true)
+    val (skipSponsors, onSkipSponsorsChange) = rememberPreference(SponsorBlockEnabledKey, true)
     val (proxyEnabled, onProxyEnabledChange) = rememberPreference(
         key = ProxyEnabledKey,
         defaultValue = false
@@ -176,6 +180,22 @@ fun ContentSettings(
                     onCheckedChange = onHideExplicitChange,
                 )},
 
+                {SwitchPreference(
+                    title = { Text(stringResource(R.string.hide_ai_generated_songs)) },
+                    description = stringResource(R.string.hide_ai_generated_songs_description),
+                    icon = { Icon(painterResource(R.drawable.auto_awesome), null) },
+                    checked = hideAiSongs,
+                    onCheckedChange = onHideAiSongsChange,
+                )},
+
+                {SwitchPreference(
+                    title = { Text(stringResource(R.string.sponsorblock_title)) },
+                    description = stringResource(R.string.sponsorblock_description),
+                    icon = { Icon(painterResource(R.drawable.music_note), null) },
+                    checked = skipSponsors,
+                    onCheckedChange = onSkipSponsorsChange,
+                )},
+
                 {NotificationPermissionPreference()},
             )
         )
@@ -203,6 +223,7 @@ fun ContentSettings(
                             title = { Text(stringResource(R.string.proxy_url)) },
                             value = proxyUrl,
                             onValueChange = onProxyUrlChange,
+                            urlInput = true,
                         )
                     }
                 }}

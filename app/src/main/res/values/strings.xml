@@ -487,6 +487,10 @@
     <string name="disable_screenshot_desc">When this option is on, screenshots and the app\'s view in Recents are disabled.</string>
 
     <string name="hide_explicit">Hide explicit content</string>
+    <string name="sponsorblock_title">SponsorBlock</string>
+    <string name="sponsorblock_description">Skip community-marked sponsorships and non-music sections on YouTube tracks.</string>
+    <string name="hide_ai_generated_songs">Hide AI-generated songs</string>
+    <string name="hide_ai_generated_songs_description">Filter songs labelled as AI-generated in discovery, search and radio.</string>
 
     <string name="backup_restore">Backup and restore</string>
     <string name="backup">Backup</string>

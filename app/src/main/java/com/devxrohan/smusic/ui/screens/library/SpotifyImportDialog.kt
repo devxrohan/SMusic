@@ -3,22 +3,20 @@ package com.devxrohan.smusic.ui.screens.library
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.padding
-import androidx.compose.foundation.text.KeyboardOptions
 import androidx.compose.material3.AlertDialog
 import androidx.compose.material3.LinearProgressIndicator
 import androidx.compose.material3.MaterialTheme
-import androidx.compose.material3.OutlinedTextField
 import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
 import androidx.compose.runtime.*
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.res.stringResource
-import androidx.compose.ui.text.input.KeyboardType
 import androidx.compose.ui.unit.dp
 import com.devxrohan.smusic.LocalDatabase
 import com.devxrohan.smusic.R
 import com.devxrohan.smusic.utils.SpotifyPlaylistImporter
+import com.devxrohan.smusic.ui.component.UrlTextField
 import kotlinx.coroutines.launch
 
 @Composable
@@ -43,7 +41,11 @@ fun SpotifyImportDialog(onDismiss: () -> Unit) {
                 } else if (success != null) {
                     Text(stringResource(R.string.ui_imported, success!!))
                 } else {
-                    OutlinedTextField(value = url, onValueChange = { url = it }, label = { Text(stringResource(R.string.spotify_playlist_url)) }, keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Uri), modifier = Modifier.fillMaxWidth(), singleLine = true)
+                    UrlTextField(
+                        value = url,
+                        onValueChange = { url = it },
+                        label = { Text(stringResource(R.string.spotify_playlist_url)) },
+                    )
                     Text(stringResource(R.string.ui_public_spotify_playlists_only_songs_are), style = MaterialTheme.typography.bodySmall, modifier = Modifier.padding(top = 8.dp))
                     if (error != null) Text(error!!, color = MaterialTheme.colorScheme.error, modifier = Modifier.padding(top = 8.dp))
                 }

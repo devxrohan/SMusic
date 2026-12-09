@@ -1,6 +1,6 @@
 <div align="center">
 
-<img src="app/src/main/res/drawable/smusic_logo.webp" width="120" alt="SMusic logo" />
+<img src="app/src/main/res/drawable/smusic_logo.png" width="120" alt="SMusic logo" />
 
 # SMusic
 

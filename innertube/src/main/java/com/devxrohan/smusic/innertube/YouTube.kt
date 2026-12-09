@@ -124,6 +124,9 @@ object YouTube {
         set(value) {
             innerTube.cookie = value
         }
+    fun setAccountSession(cookie: String?, delegatedPageId: String?) {
+        innerTube.setAccountSession(cookie, delegatedPageId)
+    }
     var proxy: Proxy?
         get() = innerTube.proxy
         set(value) {
@@ -832,6 +835,13 @@ object YouTube {
         val body = response.body<CreatePlaylistResponse>()
         check(body.playlistId.isNotBlank()) { "YouTube did not return a playlist ID" }
         body.playlistId
+    }
+
+    suspend fun createPlaylistWithTracks(title: String, videoIds: List<String>): String {
+        val response = innerTube.createPlaylist(WEB_REMIX, title, videoIds)
+        check(response.status.value in 200..299) { "YouTube could not create the playlist" }
+        return response.body<CreatePlaylistResponse>().playlistId
+            .takeIf(String::isNotBlank) ?: error("YouTube did not return a playlist ID")
     }
 
     suspend fun renamePlaylist(playlistId: String, name: String) = runCatching {

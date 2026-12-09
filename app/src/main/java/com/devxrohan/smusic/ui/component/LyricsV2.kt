@@ -317,13 +317,14 @@ fun LyricsV2(
 
     // Frame-accurate position loop
     val progressUiActive = rememberUiResumed()
-    LaunchedEffect(entriesWithWords, isSynced, syncOffsetMs, progressUiActive) {
+    val sponsorTiming = com.devxrohan.smusic.lyrics.rememberSponsorLyricsTiming(playerConnection, mediaMetadata?.id, lyrics)
+    LaunchedEffect(entriesWithWords, isSynced, syncOffsetMs, progressUiActive, sponsorTiming) {
         if (!progressUiActive || !isSynced || entriesWithWords.isEmpty()) return@LaunchedEffect
         while (isActive) {
             val sliderPos = sliderPositionProvider()
             val pos = sliderPos ?: player.currentPosition
 
-            currentPositionMs = pos - syncOffsetMs
+            currentPositionMs = sponsorTiming.lyricPosition(pos) - syncOffsetMs
             currentLineIndex = findCurrentLineIndex(entriesWithWords, currentPositionMs, 0L)
             delay(if (player.isPlaying) 16L else 100L)
         }
@@ -549,7 +550,7 @@ fun LyricsV2(
                                         }
                                     }
                                 } else if (isSynced && item.time > 0) {
-                                    player.seekTo((item.time + syncOffsetMs).coerceAtLeast(0L))
+                                    player.seekTo(sponsorTiming.mediaPosition((item.time + syncOffsetMs).coerceAtLeast(0L)))
                                 }
                             },
                             onLongClick = {

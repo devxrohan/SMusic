@@ -17,6 +17,8 @@ import androidx.compose.material3.OutlinedButton
 import androidx.compose.material3.ExperimentalMaterial3Api
 import androidx.compose.material3.Icon
 import androidx.compose.material3.OutlinedTextField
+import androidx.compose.material3.MaterialTheme
+import com.devxrohan.smusic.ui.component.formTextFieldColors
 import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
 import androidx.compose.material3.TopAppBarScrollBehavior
@@ -241,6 +243,8 @@ fun AccountSettings(navController: NavController, scrollBehavior: TopAppBarScrol
             title = { Text("Edit guest name") },
             text = {
                 OutlinedTextField(
+                    shape = MaterialTheme.shapes.large,
+                    colors = formTextFieldColors(),
                     value = guestNameInput,
                     onValueChange = { guestNameInput = it.take(40) },
                     label = { Text("Display name") },

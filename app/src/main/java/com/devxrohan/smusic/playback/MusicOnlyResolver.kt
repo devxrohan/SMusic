@@ -36,7 +36,7 @@ internal class MusicOnlyResolver(private val downloaded: (String) -> Boolean) {
         return withTimeoutOrNull(6_000) {
             gate.withLock {
                 answers[track.id]?.takeIf { it.expires > System.currentTimeMillis() }?.let {
-                    return@withLock it.track?.toMediaItem() ?: item
+                    return@withLock it.track?.toMediaItem()?.retainQueueExtras(item) ?: item
                 }
                 val official = if (!YouTube.cookie.isNullOrBlank()) {
                     withTimeoutOrNull(1_700) {
@@ -49,7 +49,7 @@ internal class MusicOnlyResolver(private val downloaded: (String) -> Boolean) {
                     if (answers.size >= 128) answers.remove(answers.keys.first())
                     answers[track.id] = answer
                 }
-                answer?.track?.toMediaItem() ?: item
+                answer?.track?.toMediaItem()?.retainQueueExtras(item) ?: item
             }
         } ?: item
     }
@@ -110,7 +110,11 @@ internal class MusicOnlyResolver(private val downloaded: (String) -> Boolean) {
                     val type = candidate.optJSONObject("navigationEndpoint")?.optJSONObject("watchEndpoint")
                         ?.optJSONObject("watchEndpointMusicSupportedConfigs")
                         ?.optJSONObject("watchEndpointMusicConfig")?.optString("musicVideoType").orEmpty()
-                    id != track.id && youtubeId.matches(id) && (type.isBlank() || type in audioTypes)
+                    val title = candidate.optJSONObject("title")?.let { value ->
+                        value.optJSONArray("runs")?.optJSONObject(0)?.optString("text") ?: value.optString("simpleText")
+                    }.orEmpty()
+                    id != track.id && youtubeId.matches(id) && type in audioTypes &&
+                        MusicVersionMatch.losslessTitle(title) == MusicVersionMatch.losslessTitle(track.title)
                 }
             } ?: return null
             val thumbnails = row.optJSONObject("thumbnail")?.optJSONArray("thumbnails")
@@ -119,6 +123,9 @@ internal class MusicOnlyResolver(private val downloaded: (String) -> Boolean) {
                 text.optJSONArray("runs")?.optJSONObject(0)?.optString("text") ?: text.optString("simpleText")
             }?.split(':')?.mapNotNull(String::toIntOrNull)?.takeIf { it.size in 2..3 }
                 ?.fold(0) { seconds, part -> seconds * 60 + part }
+            if (length != null && track.duration > 0 &&
+                (length - track.duration !in -maxOf(18, track.duration / 7)..2)
+            ) return null
             return track.copy(id = row.optString("videoId"), thumbnailUrl = cover ?: track.thumbnailUrl,
                 duration = length ?: track.duration, setVideoId = null, musicVideoType = MUSIC_VIDEO_TYPE_ATV)
         }

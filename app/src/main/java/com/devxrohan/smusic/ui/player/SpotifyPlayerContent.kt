@@ -316,9 +316,12 @@ internal fun SpotifyPlayerContent(
 
     Spacer(Modifier.height(26.dp))
 
+    val lyricsTimeline = com.devxrohan.smusic.LocalPlayerConnection.current?.let {
+        com.devxrohan.smusic.lyrics.rememberSponsorLyricsTiming(it, mediaMetadata.id, lyricsPreview)
+    }
     SpotifyLyricsPreviewCard(
         lyrics = lyricsPreview,
-        position = position,
+        position = lyricsTimeline?.lyricPosition(position) ?: position,
         surfaceColor = surfaceColor,
         onClick = onOpenLyrics,
     )

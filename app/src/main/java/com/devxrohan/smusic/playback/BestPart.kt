@@ -15,7 +15,7 @@ import java.io.IOException
 import java.util.concurrent.TimeUnit
 
 internal object BestPart {
-    data class Start(val positionMs: Long, val estimated: Boolean = false)
+    data class Start(val positionMs: Long, val estimated: Boolean = false, val fromLyrics: Boolean = false)
 
     private val starts = LruCache<String, Start>(128)
     private val heatmapCheckedUntil = LruCache<String, Long>(128)
@@ -36,7 +36,7 @@ internal object BestPart {
             } else null
             val known = fromHeat ?: chorus(lyrics, durationMs)
             if (known != null) {
-                Start(known).also { if (fromHeat != null) starts.put(id, it) }
+                Start(known, fromLyrics = fromHeat == null).also { if (fromHeat != null) starts.put(id, it) }
             } else {
                 Start(durationMs * 3 / 10, estimated = true)
             }

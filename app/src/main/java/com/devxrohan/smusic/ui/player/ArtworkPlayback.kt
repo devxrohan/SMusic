@@ -41,6 +41,7 @@ import com.devxrohan.smusic.playback.PlayerConnection
 import com.devxrohan.smusic.ui.component.rememberUiResumed
 import com.devxrohan.smusic.utils.rememberLowDataModeActive
 import kotlinx.coroutines.delay
+import kotlinx.coroutines.flow.first
 import kotlinx.coroutines.withTimeoutOrNull
 import java.net.URI
 import kotlin.math.abs
@@ -93,6 +94,25 @@ internal fun BestPartPill(
     val accent = LocalBestPartAccent.current
     val dismissedTrack by connection.dismissedBestPartTrack.collectAsState()
     if (dismissedTrack == trackId) return
+    val timeline by connection.service.sponsorTimeline.collectAsState()
+    val adjustedPosition = if (prepared.fromLyrics) {
+        val lyrics by connection.currentLyrics.collectAsState(initial = null)
+        com.devxrohan.smusic.lyrics.rememberSponsorLyricsTiming(connection, trackId, lyrics?.lyrics)
+            .mediaPosition(prepared.positionMs)
+    } else prepared.positionMs
+    val target = if (timeline.trackId == trackId) timeline.nextPlayablePosition(adjustedPosition) else adjustedPosition
+    LaunchedEffect(connection, trackId, target) {
+        if (connection.player.currentMediaItem?.mediaId != trackId) return@LaunchedEffect
+        withTimeoutOrNull(connection.bestPartVisibleTimeLeft()) {
+            if (connection.player.currentPosition < target) {
+                connection.currentPosition.first {
+                    connection.player.currentMediaItem?.mediaId != trackId ||
+                        connection.player.currentPosition >= target
+                }
+            }
+        }
+        connection.dismissBestPart(trackId)
+    }
     Box(modifier.clip(CircleShape).border(1.dp, Color.White.copy(alpha = 0.2f), CircleShape)) {
         if (artworkUrl != null) {
             AsyncImage(
@@ -114,7 +134,7 @@ internal fun BestPartPill(
             ),
             contentPadding = PaddingValues(horizontal = 15.dp, vertical = 7.dp),
             onClick = {
-                if (connection.jumpToBestPart(trackId, prepared.positionMs)) {
+                if (connection.jumpToBestPart(trackId, target)) {
                     context.touchHaptic()
                     if (prepared.estimated) Toast.makeText(context, "Jumped to an estimated highlight", Toast.LENGTH_SHORT).show()
                 }

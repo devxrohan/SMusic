@@ -170,6 +170,7 @@ fun AudioPipelineDialog(
     val isLocal = com.devxrohan.smusic.utils.PlaybackSource.isLocal(mediaMetadata?.id,
         currentFormat?.takeIf { it.id == mediaMetadata?.id }?.playbackUrl)
 
+    val lossless = isLosslessFormat(currentFormat?.takeIf { it.id == mediaMetadata?.id })
     val isJioSaavn = !isLocal && (
         mediaMetadata?.id?.startsWith("JS:") == true ||
         currentFormat?.playbackUrl?.contains("saavn", ignoreCase = true) == true ||
@@ -186,7 +187,6 @@ fun AudioPipelineDialog(
         else -> "YouTube"
     }
 
-    val lossless = isLosslessFormat(currentFormat?.takeIf { it.id == mediaMetadata?.id })
     val formatName = when {
         isJioSaavn -> "AAC (MP4)"
         isDolbyAtmos -> "E-AC-3 (Dolby Atmos)"

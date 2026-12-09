@@ -7,7 +7,16 @@ import java.io.File
 
 /** One durable generation of queue, suggestions and player preferences; legacy files stay readable. */
 internal class PlaybackSessionStore(filesDir: File) {
-    data class Session(val queue: PersistQueue, val automix: PersistQueue, val state: PersistPlayerState)
+    data class Entry(val manual: Boolean, val shuffleTrack: String?)
+
+    data class Session(
+        val queue: PersistQueue,
+        val automix: PersistQueue,
+        val state: PersistPlayerState,
+        val shufflePlaylistId: String? = null,
+        val entries: List<Entry> = emptyList(),
+        val shuffleOrder: List<Int> = emptyList(),
+    )
     private val atomic = AtomicFile(File(filesDir, FILE_NAME))
     private var lastWritten: Session? = null
     @Synchronized fun read(): Session? {

@@ -220,7 +220,8 @@ internal fun ClassicLyricLineStrip(
         }
     }
 
-    val lines = remember(lyrics, duration) {
+    val sponsorTiming = com.devxrohan.smusic.lyrics.rememberSponsorLyricsTiming(playerConnection, mediaMetadata?.id, lyrics)
+    val lines = remember(lyrics, duration, sponsorTiming) {
         if (lyrics == null || lyrics == LYRICS_NOT_FOUND) return@remember emptyList()
         val parsed = if (com.devxrohan.smusic.lyrics.SMusicLyricsUtils.isRecognizedTimedLyrics(lyrics)) {
             com.devxrohan.smusic.lyrics.SMusicLyricsUtils.parseAnyLyrics(lyrics)
@@ -232,7 +233,8 @@ internal fun ClassicLyricLineStrip(
         // strip still advances from line to line roughly in time with the song.
         val allUntimed = parsed.isNotEmpty() && parsed.all { it.time < 0L }
         val resolved = if (allUntimed) {
-            val trackDuration = duration.takeIf { it > 0L } ?: parsed.size * 2500L
+            val trackDuration = sponsorTiming.musicDurationMs.takeIf { it > 0L }
+                ?: duration.takeIf { it > 0L } ?: parsed.size * 2500L
             parsed.mapIndexed { index, entry ->
                 entry.copy(time = trackDuration * index / parsed.size)
             }
@@ -242,12 +244,13 @@ internal fun ClassicLyricLineStrip(
         } else resolved
     }
 
-    val livePosition = rememberClassicLyricPosition(
+    val mediaPosition = rememberClassicLyricPosition(
         reportedPosition = position,
         seekingPosition = sliderPosition,
         isPlaying = isPlaying,
         trackKey = lyricsEntity?.id ?: "classic-lyrics",
-    ) - syncOffsetMs
+    )
+    val livePosition = sponsorTiming.lyricPosition(mediaPosition) - syncOffsetMs
 
     if (isLoading) {
         // Keep a real text status in the player while the provider race is

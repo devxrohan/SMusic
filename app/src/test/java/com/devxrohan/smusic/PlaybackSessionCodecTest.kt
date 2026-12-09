@@ -5,6 +5,7 @@ import com.devxrohan.smusic.models.PersistPlayerState
 import com.devxrohan.smusic.models.PersistQueue
 import com.devxrohan.smusic.playback.PlaybackSessionCodec
 import com.devxrohan.smusic.playback.PlaybackSessionStore
+import com.devxrohan.smusic.playback.ShuffleRound
 import java.io.ByteArrayInputStream
 import java.io.ByteArrayOutputStream
 import java.io.IOException
@@ -28,6 +29,9 @@ class PlaybackSessionCodecTest {
         assertEquals(expected.queue.copy(queueType = actual.queue.queueType), actual.queue)
         assertEquals(expected.automix.copy(queueType = actual.automix.queueType), actual.automix)
         assertEquals(expected.state, actual.state)
+        assertEquals(expected.shufflePlaylistId, actual.shufflePlaylistId)
+        assertEquals(expected.entries, actual.entries)
+        assertEquals(expected.shuffleOrder, actual.shuffleOrder)
     }
 
     @Test fun roundTripKeepsQueueSuggestionsAndPlaybackStateTogether() {
@@ -46,11 +50,28 @@ class PlaybackSessionCodecTest {
     }
 
     @Test fun futureVersionOrWrongMagicIsRejected() {
-        listOf(0x534D5553 to 2, 0 to 1).forEach { (magic, version) ->
+        listOf(0x534D5553 to 3, 0 to 1).forEach { (magic, version) ->
             val bytes = ByteArrayOutputStream()
             ObjectOutputStream(bytes).use { it.writeInt(magic); it.writeInt(version) }
             assertThrows(IllegalArgumentException::class.java) { PlaybackSessionCodec.read(ByteArrayInputStream(bytes.toByteArray())) }
         }
+    }
+
+    @Test fun roundTripKeepsManualEntriesAndShuffleProgressIdentity() {
+        val original = session().copy(
+            shufflePlaylistId = "library:playlist",
+            entries = listOf(PlaybackSessionStore.Entry(false, "original-song-id"), PlaybackSessionStore.Entry(true, null)),
+            shuffleOrder = listOf(1, 0),
+        )
+        assertSameSessionValues(original, PlaybackSessionCodec.read(ByteArrayInputStream(encode(original))))
+    }
+
+    @Test fun shuffleRoundKeepsHeardTracksAndRemainingOrderWhenPlaylistChanges() {
+        val round = ShuffleRound(listOf("a", "b", "c"), setOf("a"))
+        val updated = round.forTracks(setOf("a", "c", "new"))
+        assertEquals(listOf("a", "c", "new"), updated.order)
+        assertEquals(setOf("a"), updated.played)
+        assertFalse(updated.complete)
     }
 
     @Test fun truncatedSessionDoesNotReturnAPartialQueue() {

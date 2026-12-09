@@ -477,7 +477,8 @@ fun Lyrics(
         }
     }
 
-    LaunchedEffect(lyrics, isSynced, syncOffsetMs, progressUiActive) {
+    val sponsorTiming = com.devxrohan.smusic.lyrics.rememberSponsorLyricsTiming(playerConnection, mediaMetadata?.id, lyrics)
+    LaunchedEffect(lyrics, isSynced, syncOffsetMs, progressUiActive, sponsorTiming) {
         if (!progressUiActive) return@LaunchedEffect
         if (lyrics.isNullOrEmpty() || !isSynced) {
             currentLineIndex = -1
@@ -489,7 +490,7 @@ fun Lyrics(
             isSeeking = sliderPos != null
             currentLineIndex = findCurrentLineIndex(
                 lines,
-                (sliderPos ?: playerConnection.player.currentPosition) - syncOffsetMs
+                sponsorTiming.lyricPosition(sliderPos ?: playerConnection.player.currentPosition) - syncOffsetMs
             )
         }
     }
@@ -1156,7 +1157,7 @@ fun Lyrics(
                                                 }
                                             }
                                         } else if (isSynced) {
-                                            playerConnection.player.seekTo((item.time + syncOffsetMs).coerceAtLeast(0L))
+                                            playerConnection.player.seekTo(sponsorTiming.mediaPosition((item.time + syncOffsetMs).coerceAtLeast(0L)))
                                             scope.launch {
                                                 performSmoothPageScroll(index, 1500) // Usar la función mejorada
                                             }

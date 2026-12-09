@@ -66,6 +66,7 @@ import androidx.compose.material3.SwipeToDismissBox
 import androidx.compose.material3.SwipeToDismissBoxValue
 import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
+import com.devxrohan.smusic.playback.isManualQueueEntry
 import androidx.compose.material3.rememberSwipeToDismissBoxState
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
@@ -439,14 +440,29 @@ fun Queue(
                             }
                         }
 
-                        if (locked) {
-                            content()
-                        } else {
-                            SwipeToDismissBox(
-                                state = dismissBoxState,
-                                backgroundContent = {},
+                        Column {
+                            val previousIsManual = mutableQueueWindows.getOrNull(index - 1)
+                                ?.mediaItem?.isManualQueueEntry == true
+                            val isManual = window.mediaItem.isManualQueueEntry
+                            if (index > currentWindowIndex &&
+                                (isManual && (!previousIsManual || index == currentWindowIndex + 1) ||
+                                    !isManual && previousIsManual)
                             ) {
+                                Text(
+                                    if (isManual) "Queued by you" else "From the current queue",
+                                    modifier = Modifier.padding(start = 16.dp, top = 12.dp, bottom = 4.dp),
+                                    style = MaterialTheme.typography.labelLarge,
+                                )
+                            }
+                            if (locked) {
                                 content()
+                            } else {
+                                SwipeToDismissBox(
+                                    state = dismissBoxState,
+                                    backgroundContent = {},
+                                ) {
+                                    content()
+                                }
                             }
                         }
                     }

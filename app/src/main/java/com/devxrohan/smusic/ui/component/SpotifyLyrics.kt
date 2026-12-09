@@ -185,9 +185,10 @@ fun SpotifyLyrics(
         }
     }
     val syncOffsetMs = com.devxrohan.smusic.lyrics.rememberEffectiveLyricsOffset(mediaMetadata?.id)
-    val activeLineIndex = remember(lines, position, syncOffsetMs) {
+    val sponsorTiming = com.devxrohan.smusic.lyrics.rememberSponsorLyricsTiming(playerConnection, mediaMetadata?.id, lyrics)
+    val activeLineIndex = remember(lines, position, sliderPosition, syncOffsetMs, sponsorTiming) {
         if (lines.isEmpty()) 0
-        else SMusicLyricsUtils.findCurrentLineIndex(lines, position - syncOffsetMs).coerceAtLeast(0)
+        else SMusicLyricsUtils.findCurrentLineIndex(lines, sponsorTiming.lyricPosition(sliderPosition ?: position) - syncOffsetMs).coerceAtLeast(0)
     }
     val listState = rememberLazyListState()
     var isSelectionModeActive by remember(mediaMetadata?.id) { mutableStateOf(false) }
@@ -365,7 +366,8 @@ fun SpotifyLyrics(
                                                 else if (selectedIndices.size < 6) selectedIndices.add(index)
                                                 if (selectedIndices.isEmpty()) isSelectionModeActive = false
                                             } else if (lines[index].time > 0) {
-                                                playerConnection.player.seekTo((lines[index].time + syncOffsetMs).coerceAtLeast(0L).let { if (duration > 0) it.coerceAtMost(duration) else it })
+                                                val target = sponsorTiming.mediaPosition((lines[index].time + syncOffsetMs).coerceAtLeast(0L))
+                                                playerConnection.player.seekTo(if (duration > 0) target.coerceAtMost(duration) else target)
                                             }
                                         },
                                         onLongClick = {

@@ -13,6 +13,8 @@ import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Job
 import kotlinx.coroutines.delay
+import kotlinx.coroutines.flow.MutableStateFlow
+import kotlinx.coroutines.flow.asStateFlow
 import kotlinx.coroutines.isActive
 import kotlinx.coroutines.launch
 import org.json.JSONArray
@@ -25,17 +27,24 @@ internal class SponsorSegmentSkipper(private val scope: CoroutineScope) {
     private var scheduled: Job? = null
     private var activePlayer: Player? = null
     private var activeItemId: String? = null
+    private val _timeline = MutableStateFlow(SponsorTimeline.Empty)
+    val timeline = _timeline.asStateFlow()
 
     fun update(player: Player, enabled: Boolean, reschedule: Boolean = false) {
         val id = player.currentMediaItem?.mediaId
-        if (!enabled || !player.playWhenReady || id == null || !videoId.matches(id)) {
+        if (!enabled || id == null || !videoId.matches(id)) {
             stop()
+            return
+        }
+        if (_timeline.value.trackId != id) _timeline.value = SponsorTimeline.Empty
+        if (!player.playWhenReady) {
+            cancelSchedule()
             return
         }
         if (!reschedule && activePlayer === player && activeItemId == id &&
             (scheduled?.isActive == true || !player.isPlaying)
         ) return
-        stop()
+        cancelSchedule()
         activePlayer = player
         activeItemId = id
         scheduled = scope.launch {
@@ -56,24 +65,27 @@ internal class SponsorSegmentSkipper(private val scope: CoroutineScope) {
                 segment.start < duration && segment.end <= duration + 500 &&
                     (segment.duration == 0L || abs(segment.duration - duration) <= 2_000L)
             }
+            if (!isActive || player.currentMediaItem?.mediaId != id) return@launch
+            val currentTimeline = SponsorTimeline.create(id, duration, valid.map { SponsorSpan(it.start, it.end) })
+            _timeline.value = currentTimeline
             while (isActive && player.isPlaying && player.currentMediaItem?.mediaId == id) {
                 val position = player.currentPosition
-                val next = valid.firstOrNull { it.end > position + 75 } ?: return@launch
-                if (next.start <= position) {
-                    var end = next.end
-                    for (segment in valid) {
-                        if (segment.start > end) break
-                        if (segment.end > end) end = segment.end
-                    }
-                    player.seekTo(end.coerceAtMost(duration))
+                val next = currentTimeline.spans.firstOrNull { it.endMs > position + 75 } ?: return@launch
+                if (next.startMs <= position) {
+                    player.seekTo(next.endMs)
                     return@launch
                 }
-                delay(((next.start - position) / player.playbackParameters.speed).toLong().coerceAtLeast(25))
+                delay(((next.startMs - position) / player.playbackParameters.speed).toLong().coerceAtLeast(25))
             }
         }
     }
 
     fun stop() {
+        cancelSchedule()
+        _timeline.value = SponsorTimeline.Empty
+    }
+
+    private fun cancelSchedule() {
         scheduled?.cancel()
         scheduled = null
         activePlayer = null

@@ -247,7 +247,7 @@ object YTPlayerUtils {
                 ?: YouTube.player(videoId, playlistId, ANDROID_VR_NO_AUTH, signatureTimestamp, setLogin = isLoggedIn).getOrNull()
                 ?: YouTube.player(videoId, playlistId, MAIN_CLIENT, signatureTimestamp, setLogin = isLoggedIn).getOrThrow()
         val audioConfig = metadataPlayerResponse.playerConfig?.audioConfig
-        val videoDetails = metadataPlayerResponse.videoDetails
+        val videoDetails = metadataPlayerResponse.videoDetails?.takeIf { it.videoId == videoId }
         val playbackTracking = metadataPlayerResponse.playbackTracking
         val expectedDurationMs = videoDetails?.lengthSeconds?.toLongOrNull()?.takeIf { it > 0 }?.times(1000L)
 
@@ -291,6 +291,10 @@ object YTPlayerUtils {
                 }
 
             if (streamPlayerResponse == null) continue
+            if (streamPlayerResponse.videoDetails?.videoId?.let { it != videoId } == true) {
+                Timber.tag(logTag).w("Ignoring a stream response for a different video")
+                continue
+            }
 
             if (streamPlayerResponse.playabilityStatus.status != "OK") {
                 val reason = streamPlayerResponse.playabilityStatus.reason.orEmpty()

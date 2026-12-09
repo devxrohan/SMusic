@@ -201,7 +201,7 @@ private fun VisualColourDialog(initial: String, onDismiss: () -> Unit, onSelect:
                 onValueChange = { brightness = it; hex = encode() })
             Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(12.dp)) {
                 Box(Modifier.size(48.dp).clip(MaterialTheme.shapes.medium).background(Color.hsv(hue, saturation, brightness)))
-                OutlinedTextField(value = hex, onValueChange = { value ->
+                OutlinedTextField(shape = MaterialTheme.shapes.large, colors = formTextFieldColors(), value = hex, onValueChange = { value ->
                     hex = value.removePrefix("#").take(6).uppercase()
                     if (Regex("[A-Fa-f0-9]{6}").matches(hex)) {
                         val hsv = FloatArray(3); android.graphics.Color.colorToHSV(android.graphics.Color.parseColor("#$hex"), hsv)

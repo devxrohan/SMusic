@@ -184,9 +184,13 @@ fun GalaxyPlayer(
             else -> com.devxrohan.smusic.lyrics.SMusicLyricsUtils.parseAnyLyrics(lyrics)
         }
     }
-    val activeLineIndex = remember(lines, position) {
+    val lyricsTimeline = com.devxrohan.smusic.LocalPlayerConnection.current?.let {
+        com.devxrohan.smusic.lyrics.rememberSponsorLyricsTiming(it, mediaMetadata?.id, lyrics)
+    }
+    val lyricPosition = lyricsTimeline?.lyricPosition(position) ?: position
+    val activeLineIndex = remember(lines, lyricPosition) {
         if (lines.isEmpty()) 0
-        else com.devxrohan.smusic.lyrics.SMusicLyricsUtils.findCurrentLineIndex(lines, position).coerceAtLeast(0)
+        else com.devxrohan.smusic.lyrics.SMusicLyricsUtils.findCurrentLineIndex(lines, lyricPosition).coerceAtLeast(0)
     }
     val listState = rememberLazyListState()
 

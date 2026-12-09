@@ -604,106 +604,29 @@ fun LibraryPlaylistsScreen(
                             ) {
                                 Icon(painterResource(R.drawable.add), contentDescription = "Create playlist or folder")
                             }
-                        },
-                        modifier = Modifier.weight(1f),
-                    )
-                }
-            }
-
-            item(key = "shortcuts", contentType = CONTENT_TYPE_HEADER) {
-                PlaylistShortcutGrid(
-                    entries = shortcuts,
-                    onClick = { route ->
-                        when (route) {
-                            "local" -> onLocalClick()
-                            "import_yt" -> showYouTubeImportDialog = true
-                            "import_spotify" -> showSpotifyImportDialog = true
-                            else -> navController.navigate(route)
+                            DropdownMenu(expanded = showCreationMenu, onDismissRequest = { showCreationMenu = false }) {
+                                DropdownMenuItem(
+                                    text = { Text("New playlist") },
+                                    leadingIcon = { Icon(painterResource(R.drawable.playlist_add), null) },
+                                    onClick = { showCreationMenu = false; showCreatePlaylistDialog = true },
+                                )
+                                DropdownMenuItem(
+                                    text = { Text("New folder") },
+                                    leadingIcon = { Icon(painterResource(R.drawable.playlist_folder), null) },
+                                    onClick = { showCreationMenu = false; preselectedPlaylist = null; folderEditorId = "" },
+                                )
+                            }
                         }
-                    },
-                    modifier = Modifier.padding(horizontal = 16.dp),
-                )
-            }
-
-            item(key = "playlist_section_header", contentType = CONTENT_TYPE_HEADER) {
-                PlaylistSectionHeaderCard(
-                    title = stringResource(R.string.playlists),
-                    supportingText = summary,
-                    modifier = Modifier.padding(horizontal = 16.dp),
-                )
-            }
-
-            items(
-                items = visiblePlaylists,
-                key = { it.id },
-                contentType = { CONTENT_TYPE_PLAYLIST },
-            ) { playlist ->
-                LibraryPlaylistListItem(
-                    navController = navController,
-                    menuState = menuState,
-                    coroutineScope = coroutineScope,
-                    playlist = playlist,
-                    modifier = Modifier
-                        .padding(horizontal = 16.dp)
-                        .animateItem(),
-                )
-            }
-        }
-
-        PullToRefreshDefaults.Indicator(
-            isRefreshing = isRefreshing || spotifyRefreshing,
-            state = pullRefreshState,
-            modifier = Modifier
-                .align(Alignment.TopCenter)
-                .padding(LocalPlayerAwareWindowInsets.current.asPaddingValues()),
-        )
-
-        // Stacked actions: AI is a small secondary action above
-        // the familiar primary add/create-playlist FAB. The plus opens the original
-        // create-playlist flow directly rather than an extra options box.
-        androidx.compose.animation.AnimatedVisibility(
-            visible = lazyListState.isScrollingUp(),
-            enter = androidx.compose.animation.slideInVertically { it } + androidx.compose.animation.fadeIn(),
-            exit = androidx.compose.animation.slideOutVertically { it } + androidx.compose.animation.fadeOut(),
-            modifier = Modifier
-                .align(Alignment.BottomEnd)
-                .windowInsetsPadding(
-                    LocalPlayerAwareWindowInsets.current.only(
-                        WindowInsetsSides.Bottom + WindowInsetsSides.Horizontal
-                    )
-                ),
-        ) {
-            Column(
-                modifier = Modifier.padding(16.dp),
-                horizontalAlignment = Alignment.End,
-                verticalArrangement = Arrangement.spacedBy(10.dp),
-            ) {
-                FloatingActionButton(
-                    onClick = { navController.navigate("generator") },
-                    containerColor = MaterialTheme.colorScheme.secondaryContainer,
-                    contentColor = MaterialTheme.colorScheme.onSecondaryContainer,
-                ) {
-                    Icon(
-                        painter = painterResource(R.drawable.custom_ai_sparkle),
-                        contentDescription = stringResource(R.string.ui_create_ai_playlist),
-                        modifier = Modifier.size(24.dp),
-                    )
-                }
-                FloatingActionButton(
-                    onClick = { showCreatePlaylistDialog = true },
-                    containerColor = MaterialTheme.colorScheme.primaryContainer,
-                    contentColor = MaterialTheme.colorScheme.onPrimaryContainer,
-                ) {
-                    Icon(painter = painterResource(R.drawable.add), contentDescription = stringResource(R.string.create_playlist))
+                    }
                 }
             }
         }
-    }
-    if (showYouTubeImportDialog) {
-        YouTubeImportDialog(onDismiss = { showYouTubeImportDialog = false })
-    }
-    if (showSpotifyImportDialog) {
-        SpotifyImportDialog(onDismiss = { showSpotifyImportDialog = false })
+        if (showYouTubeImportDialog) {
+            YouTubeImportDialog(onDismiss = { showYouTubeImportDialog = false })
+        }
+        if (showSpotifyImportDialog) {
+            SpotifyImportDialog(onDismiss = { showSpotifyImportDialog = false })
+        }
     }
 }
 
@@ -720,19 +643,27 @@ private fun PlaylistControlCard(
         shape = MaterialTheme.shapes.large,
         modifier = modifier,
     ) {
-        Row(
-            verticalAlignment = Alignment.CenterVertically,
-            horizontalArrangement = Arrangement.spacedBy(8.dp),
-            modifier = Modifier
-                .fillMaxWidth()
-                .padding(horizontal = 14.dp, vertical = 10.dp),
-        ) {
-            controls()
-            Text(
-                text = summary,
-                style = MaterialTheme.typography.labelMedium,
-                color = MaterialTheme.colorScheme.onSurfaceVariant,
-            )
+        BoxWithConstraints(Modifier.fillMaxWidth().padding(horizontal = 14.dp, vertical = 10.dp)) {
+            val stack = maxWidth < 270.dp || LocalDensity.current.fontScale >= 1.45f
+            val count: @Composable () -> Unit = {
+                Text(summary, style = MaterialTheme.typography.labelMedium,
+                    color = MaterialTheme.colorScheme.onSurfaceVariant)
+            }
+            if (stack) {
+                Column(verticalArrangement = Arrangement.spacedBy(4.dp)) {
+                    Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically, content = controls)
+                    count()
+                }
+            } else {
+                Row(
+                    verticalAlignment = Alignment.CenterVertically,
+                    horizontalArrangement = Arrangement.spacedBy(8.dp),
+                    modifier = Modifier.fillMaxWidth(),
+                ) {
+                    controls()
+                    count()
+                }
+            }
         }
     }
 }

@@ -24,6 +24,7 @@ fun LibraryPage(
     navController: NavController,
     scrollBehavior: TopAppBarScrollBehavior? = null,
     modifier: Modifier = Modifier,
+    actions: @Composable androidx.compose.foundation.layout.RowScope.() -> Unit = {},
     content: @Composable () -> Unit,
 ) {
     val playerInsets = LocalPlayerAwareWindowInsets.current
@@ -36,6 +37,7 @@ fun LibraryPage(
                 title = title,
                 navController = navController,
                 scrollBehavior = scrollBehavior,
+                actions = actions,
             )
         },
     ) { innerPadding ->

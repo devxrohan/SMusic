@@ -1,5 +1,7 @@
 package com.devxrohan.smusic.ui.screens.settings
 
+import com.devxrohan.smusic.ui.component.containVerticalScroll
+
 import androidx.annotation.DrawableRes
 import androidx.annotation.StringRes
 import androidx.compose.foundation.background
@@ -44,7 +46,7 @@ internal fun AboutFeatures() {
         Text(stringResource(R.string.features), style = MaterialTheme.typography.titleLarge)
         Surface(shape = MaterialTheme.shapes.extraLarge, color = MaterialTheme.colorScheme.surfaceContainer,
             modifier = Modifier.fillMaxWidth()) {
-            LazyColumn(Modifier.fillMaxWidth().height(360.dp), contentPadding = PaddingValues(vertical = 8.dp)) {
+            LazyColumn(Modifier.fillMaxWidth().height(360.dp).containVerticalScroll(), contentPadding = PaddingValues(vertical = 8.dp)) {
                 itemsIndexed(features, key = { _, item -> item.title }, contentType = { _, _ -> "feature" }) { index, item ->
                     Row(Modifier.fillMaxWidth().padding(16.dp), verticalAlignment = Alignment.CenterVertically,
                         horizontalArrangement = Arrangement.spacedBy(14.dp)) {

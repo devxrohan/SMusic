@@ -178,6 +178,13 @@ fun PrivacySettings(
                 )},
             )
         )
+        SettingsGeneralCategory(title = "Diagnostics", items = listOf({
+            PreferenceEntry(
+                title = { Text("Debug logs") },
+                icon = { Icon(painterResource(R.drawable.deployed_code_update), null) },
+                onClick = { navController.navigate("settings/privacy/debug-logs") },
+            )
+        }))
     }
 
 

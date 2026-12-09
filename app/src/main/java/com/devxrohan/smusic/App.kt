@@ -22,6 +22,7 @@ import com.devxrohan.smusic.constants.ContentCountryKey
 import com.devxrohan.smusic.constants.ContentLanguageKey
 import com.devxrohan.smusic.constants.CountryCodeToName
 import com.devxrohan.smusic.constants.DataSyncIdKey
+import com.devxrohan.smusic.constants.YouTubeDelegatedPageIdKey
 import com.devxrohan.smusic.constants.InnerTubeCookieKey
 import com.devxrohan.smusic.constants.LanguageCodeToName
 import com.devxrohan.smusic.constants.MaxImageCacheSizeKey
@@ -156,11 +157,9 @@ class App : android.app.Application(), ImageLoaderFactory {
         }.onFailure { Timber.w(it, "Could not schedule update check worker") }
 
         try {
-            Thread.setDefaultUncaughtExceptionHandler { thread, throwable ->
+            Thread.setDefaultUncaughtExceptionHandler { _, throwable ->
                 try {
-                    val sw = java.io.StringWriter()
-                    val pw = java.io.PrintWriter(sw)
-                    throwable.printStackTrace(pw)
+                    com.devxrohan.smusic.utils.CrashReportSnapshot.capture(this, throwable)
                 } catch (e: Exception) {
                     reportException(e)
                 } finally {
@@ -261,17 +260,18 @@ class App : android.app.Application(), ImageLoaderFactory {
         GlobalScope.launch {
             dataStore.data
                 .map { prefs ->
-                    prefs[InnerTubeCookieKey].orEmpty().takeIf { raw ->
+                    val cookie = prefs[InnerTubeCookieKey].orEmpty().takeIf { raw ->
                         raw.isNotBlank() && runCatching {
                             "SAPISID" in com.devxrohan.smusic.innertube.utils.parseCookieString(raw)
                         }.getOrDefault(false)
                     }
+                    cookie to prefs[YouTubeDelegatedPageIdKey]
                 }
                 .distinctUntilChanged()
-                .collect { cookie ->
+                .collect { (cookie, pageId) ->
                     try {
                         // A missing/invalid cookie means anonymous browsing, never an empty pseudo-session.
-                        YouTube.cookie = cookie
+                        YouTube.setAccountSession(cookie, pageId)
                     } catch (e: Exception) {
                         Timber.e("Could not parse cookie. Clearing existing cookie. %s", e.message)
                         forgetAccount(this@App)
@@ -325,6 +325,7 @@ class App : android.app.Application(), ImageLoaderFactory {
                     settings.remove(InnerTubeCookieKey)
                     settings.remove(VisitorDataKey)
                     settings.remove(DataSyncIdKey)
+                    settings.remove(YouTubeDelegatedPageIdKey)
                     settings.remove(AccountNameKey)
                     settings.remove(AccountEmailKey)
                     settings.remove(AccountChannelHandleKey)

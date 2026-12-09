@@ -94,9 +94,18 @@ val SettingsContentMaxWidth = 640.dp
 
 @ExperimentalMaterial3Api
 @Composable
-fun SettingsTopAppBar(title: String, navController: NavController, scrollBehavior: TopAppBarScrollBehavior?) {
+fun SettingsTopAppBar(
+    title: String,
+    navController: NavController,
+    scrollBehavior: TopAppBarScrollBehavior?,
+    actions: @Composable androidx.compose.foundation.layout.RowScope.() -> Unit = {},
+) {
     TopAppBar(
-        title = { Text(title, style = MaterialTheme.typography.titleLarge, fontWeight = FontWeight.Bold) },
+        title = {
+            Text(title, style = MaterialTheme.typography.titleLarge, fontWeight = FontWeight.Bold,
+                maxLines = 1, overflow = androidx.compose.ui.text.style.TextOverflow.Ellipsis)
+        },
+        actions = actions,
         navigationIcon = {
             IconButton(
                 onClick = navController::navigateUp,

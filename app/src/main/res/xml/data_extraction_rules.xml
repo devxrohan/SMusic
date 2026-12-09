@@ -3,6 +3,7 @@
     <cloud-backup disableIfNoEncryptionCapabilities="false">
         <include domain="database" path="." />
         <include domain="sharedpref" path="." />
+        <exclude domain="sharedpref" path="lossless_provider_sessions.xml" />
         <include domain="file" path="." />
         <exclude domain="file" path="cache" />
         <exclude domain="file" path="code_cache" />
@@ -15,6 +16,7 @@
     <device-transfer>
         <include domain="database" path="." />
         <include domain="sharedpref" path="." />
+        <exclude domain="sharedpref" path="lossless_provider_sessions.xml" />
         <include domain="file" path="." />
         <exclude domain="file" path="cache" />
         <exclude domain="file" path="code_cache" />

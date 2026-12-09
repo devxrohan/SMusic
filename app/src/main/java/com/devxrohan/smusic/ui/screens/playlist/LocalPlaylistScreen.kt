@@ -32,7 +32,6 @@ import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.text.KeyboardOptions
 import androidx.compose.material3.Button
 import androidx.compose.material3.ButtonDefaults
-import androidx.compose.material3.CircularProgressIndicator
 import androidx.compose.material3.ExperimentalMaterial3Api
 import androidx.compose.material3.Icon
 import androidx.compose.material3.MaterialTheme
@@ -76,6 +75,8 @@ import androidx.compose.ui.graphics.toArgb
 import androidx.compose.ui.hapticfeedback.HapticFeedbackType
 import androidx.compose.ui.layout.ContentScale
 import androidx.compose.ui.platform.LocalContext
+import com.devxrohan.smusic.share.nearby.NearbyItem
+import com.devxrohan.smusic.share.nearby.NearbyShare
 import androidx.compose.ui.platform.LocalResources
 import androidx.compose.ui.platform.LocalHapticFeedback
 import androidx.compose.ui.res.painterResource
@@ -92,12 +93,8 @@ import androidx.compose.ui.util.fastForEachIndexed
 import androidx.compose.ui.util.fastSumBy
 import androidx.compose.ui.zIndex
 import androidx.core.graphics.drawable.toBitmap
-import androidx.core.net.toUri
 import androidx.hilt.navigation.compose.hiltViewModel
 import androidx.lifecycle.viewModelScope
-import androidx.media3.exoplayer.offline.Download
-import androidx.media3.exoplayer.offline.DownloadRequest
-import androidx.media3.exoplayer.offline.DownloadService
 import androidx.navigation.NavController
 import androidx.palette.graphics.Palette
 import coil.compose.AsyncImage
@@ -123,7 +120,6 @@ import com.devxrohan.smusic.innertube.YouTube
 import com.devxrohan.smusic.innertube.models.SongItem
 import com.devxrohan.smusic.innertube.utils.completed
 import com.devxrohan.smusic.models.toMediaMetadata
-import com.devxrohan.smusic.playback.ExoDownloadService
 import com.devxrohan.smusic.playback.queues.ListQueue
 import com.devxrohan.smusic.ui.component.DefaultDialog
 import com.devxrohan.smusic.ui.component.DraggableScrollbar
@@ -230,7 +226,6 @@ fun LocalPlaylistScreen(
     }
 
     val downloadUtil = LocalDownloadUtil.current
-    var downloadState by remember { mutableStateOf(Download.STATE_STOPPED) }
 
     val editable: Boolean = playlist?.playlist?.isEditable == true
 
@@ -239,22 +234,7 @@ fun LocalPlaylistScreen(
             clear()
             addAll(songs)
         }
-        if (songs.isEmpty()) return@LaunchedEffect
-        downloadUtil.downloads.collect { downloads ->
-            downloadState =
-                if (songs.all { downloads[it.song.id]?.state == Download.STATE_COMPLETED }) {
-                    Download.STATE_COMPLETED
-                } else if (songs.all {
-                        downloads[it.song.id]?.state == Download.STATE_QUEUED ||
-                                downloads[it.song.id]?.state == Download.STATE_DOWNLOADING ||
-                                downloads[it.song.id]?.state == Download.STATE_COMPLETED
-                    }
-                ) {
-                    Download.STATE_DOWNLOADING
-                } else {
-                    Download.STATE_STOPPED
-                }
-        }
+
     }
 
     var showEditDialog by remember { mutableStateOf(false) }
@@ -283,51 +263,16 @@ fun LocalPlaylistScreen(
         }
     }
 
-    var showRemoveDownloadDialog by remember { mutableStateOf(false) }
-
-    if (showRemoveDownloadDialog) {
-        DefaultDialog(
-            onDismiss = { showRemoveDownloadDialog = false },
-            content = {
-                Text(
-                    text = stringResource(
-                        R.string.remove_download_playlist_confirm,
-                        playlist?.playlist?.name.orEmpty()
-                    ),
-                    style = MaterialTheme.typography.bodyLarge,
-                    modifier = Modifier.padding(horizontal = 18.dp),
-                )
-            },
-            buttons = {
-                TextButton(
-                    onClick = { showRemoveDownloadDialog = false },
-                ) {
-                    Text(text = stringResource(android.R.string.cancel))
-                }
-
-                TextButton(
-                    onClick = {
-                        showRemoveDownloadDialog = false
-                        if (!editable) {
-                            database.transaction {
-                                playlist?.id?.let { clearPlaylist(it) }
-                            }
-                        }
-                        songs.forEach { song ->
-                            DownloadService.sendRemoveDownload(
-                                context,
-                                ExoDownloadService::class.java,
-                                song.song.id,
-                                false
-                            )
-                        }
-                    }
-                ) {
-                    Text(text = stringResource(android.R.string.ok))
-                }
-            },
-        )
-    }
+    val playlistDownloads by downloadUtil.downloads.collectAsState()
+    val playlistActions = rememberPlaylistActions(
+        playlistId = "library:${viewModel.playlistId}",
+        title = playlist?.title.orEmpty(),
+        tracks = remember(songs) { songs.map { it.song.toMediaMetadata() } },
+        downloads = playlistDownloads,
+        onShuffleNormally = {
+            if (songs.isNotEmpty()) playerConnection.playQueue(ListQueue(playlist?.title, songs.shuffled().map { it.song.toMediaItem() }))
+        },
+    )
 
     val spotifyRemoval = com.devxrohan.smusic.spotify.rememberSpotifyRemoval(
         "playlist", viewModel.playlistId, playlist?.title.orEmpty(), onDismiss = { navController.popBackStack() },
@@ -846,14 +791,7 @@ fun LocalPlaylistScreen(
                                     }
 
                                     Button(
-                                        onClick = {
-                                            playerConnection.playQueue(
-                                                ListQueue(
-                                                    title = playlist.playlist.name,
-                                                    items = songs.shuffled().map { it.song.toMediaItem() },
-                                                ),
-                                            )
-                                        },
+                                        onClick = playlistActions.shuffle,
                                         colors = ButtonDefaults.buttonColors(
                                             containerColor = MaterialTheme.colorScheme.secondaryContainer,
                                             contentColor = MaterialTheme.colorScheme.onSecondaryContainer
@@ -870,74 +808,7 @@ fun LocalPlaylistScreen(
                                         )
                                     }
 
-                                    Surface(
-                                        onClick = {
-                                            when (downloadState) {
-                                                Download.STATE_COMPLETED -> {
-                                                    showRemoveDownloadDialog = true
-                                                }
-                                                Download.STATE_DOWNLOADING -> {
-                                                    songs.forEach { song ->
-                                                        DownloadService.sendRemoveDownload(
-                                                            context,
-                                                            ExoDownloadService::class.java,
-                                                            song.song.id,
-                                                            false,
-                                                        )
-                                                    }
-                                                }
-                                                else -> {
-                                                    songs.forEach { song ->
-                                                        val downloadRequest = DownloadRequest
-                                                            .Builder(song.song.id, song.song.id.toUri())
-                                                            .setCustomCacheKey(song.song.id)
-                                                            .setData(song.song.song.title.toByteArray())
-                                                            .build()
-                                                        DownloadService.sendAddDownload(
-                                                            context,
-                                                            ExoDownloadService::class.java,
-                                                            downloadRequest,
-                                                            false,
-                                                        )
-                                                    }
-                                                }
-                                            }
-                                        },
-                                        shape = CircleShape,
-                                        color = MaterialTheme.colorScheme.surfaceVariant,
-                                        modifier = Modifier.size(48.dp)
-                                    ) {
-                                        Box(
-                                            modifier = Modifier.fillMaxSize(),
-                                            contentAlignment = Alignment.Center
-                                        ) {
-                                            when (downloadState) {
-                                                Download.STATE_COMPLETED -> {
-                                                    Icon(
-                                                        painter = painterResource(R.drawable.offline),
-                                                        contentDescription = null,
-                                                        tint = MaterialTheme.colorScheme.primary,
-                                                        modifier = Modifier.size(24.dp)
-                                                    )
-                                                }
-                                                Download.STATE_DOWNLOADING -> {
-                                                    CircularProgressIndicator(
-                                                        strokeWidth = 2.dp,
-                                                        modifier = Modifier.size(24.dp),
-                                                        color = MaterialTheme.colorScheme.primary
-                                                    )
-                                                }
-                                                else -> {
-                                                    Icon(
-                                                        painter = painterResource(R.drawable.download),
-                                                        contentDescription = null,
-                                                        tint = MaterialTheme.colorScheme.onSurfaceVariant,
-                                                        modifier = Modifier.size(24.dp)
-                                                    )
-                                                }
-                                            }
-                                        }
-                                    }
+                                    PlaylistDownloadButton(playlistActions)
 
                                     Surface(
                                         onClick = {
@@ -1462,6 +1333,23 @@ fun LocalPlaylistScreen(
                         )
                     }
                 } else if (!isSearching) {
+                    val currentPlaylist = playlist
+                    if (currentPlaylist != null && (songs.isNotEmpty() || currentPlaylist.playlist.browseId != null)) {
+                        IconButton(onClick = {
+                            val tracks = songs.sortedBy { it.map.position }.map { it.song.toMediaMetadata() }
+                            val item = NearbyItem.playlist(
+                                currentPlaylist.playlist.browseId.takeIf { tracks.isEmpty() },
+                                currentPlaylist.playlist.name,
+                                tracks,
+                                currentPlaylist.thumbnails.firstOrNull(),
+                                countLabel = currentPlaylist.songCount.takeIf { tracks.isEmpty() && it > 0 }
+                                    ?.let { if (it == 1) "1 song" else "$it songs" },
+                            )
+                            NearbyShare.send(context, item, playlistTracks = tracks)
+                        }, onLongClick = {}) {
+                            Icon(painterResource(R.drawable.share), contentDescription = stringResource(R.string.share))
+                        }
+                    }
                     IconButton(
                         onClick = { isSearching = true },
                         onLongClick = {}

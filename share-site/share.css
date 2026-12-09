@@ -1,0 +1,20 @@
+:root {
+  color-scheme: light dark;
+  font-family: system-ui, sans-serif;
+  background: #fff8f6;
+  color: #2a1c20;
+  --accent: #833d57;
+  --on-accent: #fff;
+}
+body { margin: 0; }
+main { max-width: 30rem; padding: clamp(1.5rem, 8vw, 5rem) 1.5rem; margin: auto; }
+.brand { color: var(--accent); font-weight: 750; }
+h1 { font-size: clamp(2.1rem, 7vw, 3.25rem); line-height: 1.06; margin: 1rem 0; }
+p { line-height: 1.55; }
+.actions { display: flex; flex-wrap: wrap; align-items: center; gap: 1rem; margin-top: 2rem; }
+a { color: var(--accent); font-weight: 650; }
+.primary { padding: .9rem 1.25rem; border-radius: .8rem; background: var(--accent); color: var(--on-accent); text-decoration: none; }
+:focus-visible { outline: 2px solid var(--accent); outline-offset: 4px; }
+@media (prefers-color-scheme: dark) {
+  :root { background: #21171b; color: #f5e3e9; --accent: #ffb4cc; --on-accent: #482034; }
+}

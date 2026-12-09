@@ -1,0 +1,12 @@
+[
+  {
+    "relation": ["delegate_permission/common.handle_all_urls"],
+    "target": {
+      "namespace": "android_app",
+      "package_name": "com.devxrohan.smusic",
+      "sha256_cert_fingerprints": [
+        "D3:BB:66:C6:BC:D4:A6:4A:0B:0A:7D:C0:EF:4C:7F:19:E8:16:05:3F:18:D6:CF:EE:E2:F6:4C:F9:91:7E:2E:A1"
+      ]
+    }
+  }
+]

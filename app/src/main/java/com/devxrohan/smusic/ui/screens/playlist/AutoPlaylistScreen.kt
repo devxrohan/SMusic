@@ -23,7 +23,6 @@ import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.text.KeyboardOptions
 import androidx.compose.material3.Button
 import androidx.compose.material3.ButtonDefaults
-import androidx.compose.material3.CircularProgressIndicator
 import androidx.compose.material3.ExperimentalMaterial3Api
 import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
@@ -40,7 +39,6 @@ import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.collectAsState
 import androidx.compose.runtime.derivedStateOf
 import androidx.compose.runtime.getValue
-import androidx.compose.runtime.mutableIntStateOf
 import androidx.compose.runtime.mutableStateListOf
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
@@ -75,17 +73,14 @@ import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import androidx.compose.ui.util.fastSumBy
-import androidx.core.net.toUri
 import androidx.hilt.navigation.compose.hiltViewModel
-import androidx.media3.exoplayer.offline.Download
-import androidx.media3.exoplayer.offline.DownloadRequest
-import androidx.media3.exoplayer.offline.DownloadService
 import androidx.navigation.NavController
 import coil.compose.AsyncImage
 import com.devxrohan.smusic.LocalDatabase
 import com.devxrohan.smusic.LocalDownloadUtil
 import com.devxrohan.smusic.LocalPlayerAwareWindowInsets
 import com.devxrohan.smusic.LocalPlayerConnection
+import com.devxrohan.smusic.models.toMediaMetadata
 import com.devxrohan.smusic.R
 import com.devxrohan.smusic.constants.AlbumThumbnailSize
 import com.devxrohan.smusic.constants.SongSortDescendingKey
@@ -97,16 +92,14 @@ import com.devxrohan.smusic.db.entities.Song
 import com.devxrohan.smusic.extensions.move
 import com.devxrohan.smusic.extensions.toMediaItem
 import com.devxrohan.smusic.extensions.togglePlayPause
-import com.devxrohan.smusic.playback.ExoDownloadService
 import com.devxrohan.smusic.playback.queues.ListQueue
 import com.devxrohan.smusic.ui.component.AutoResizeText
-import com.devxrohan.smusic.ui.component.DefaultDialog
 import com.devxrohan.smusic.ui.component.EmptyPlaceholder
 import com.devxrohan.smusic.ui.component.FontSizeRange
 import com.devxrohan.smusic.ui.component.IconButton
 import com.devxrohan.smusic.ui.component.LocalMenuState
 import com.devxrohan.smusic.ui.component.SongListItem
-import com.devxrohan.smusic.ui.component.SortHeader
+import com.devxrohan.smusic.ui.component.LikeSourceSelector
 import com.devxrohan.smusic.ui.component.VerticalFastScroller
 import com.devxrohan.smusic.ui.menu.SelectionSongMenu
 import com.devxrohan.smusic.ui.menu.SongMenu
@@ -138,7 +131,8 @@ fun AutoPlaylistScreen(
     val playlist =
         if (viewModel.playlist == "liked") stringResource(R.string.liked) else stringResource(R.string.offline)
 
-    val songs by viewModel.likedSongs.collectAsState(null)
+    val contents by viewModel.playlistContents.collectAsState(null)
+    val songs = contents?.songs
     val likeSource by viewModel.selectedLikeSource.collectAsState()
     val availableLikeSources by viewModel.availableLikeSources.collectAsState()
     val spotifySyncing by viewModel.spotifySyncing.collectAsState()
@@ -189,9 +183,6 @@ fun AutoPlaylistScreen(
     val (sortDescending, onSortDescendingChange) = rememberPreference(SongSortDescendingKey, true)
 
     val downloadUtil = LocalDownloadUtil.current
-    var downloadState by remember {
-        mutableIntStateOf(Download.STATE_STOPPED)
-    }
 
     LaunchedEffect(Unit) {
         if (ytmSync) {
@@ -206,63 +197,18 @@ fun AutoPlaylistScreen(
             clear()
             songs?.let { addAll(it) }
         }
-        if (songs?.isEmpty() == true) return@LaunchedEffect
-        downloadUtil.downloads.collect { downloads ->
-            downloadState =
-                if (songs?.all { downloads[it.song.id]?.state == Download.STATE_COMPLETED } == true) {
-                    Download.STATE_COMPLETED
-                } else if (songs?.all {
-                        downloads[it.song.id]?.state == Download.STATE_QUEUED ||
-                                downloads[it.song.id]?.state == Download.STATE_DOWNLOADING ||
-                                downloads[it.song.id]?.state == Download.STATE_COMPLETED
-                    } == true
-                ) {
-                    Download.STATE_DOWNLOADING
-                } else {
-                    Download.STATE_STOPPED
-                }
-        }
     }
 
-    var showRemoveDownloadDialog by remember {
-        mutableStateOf(false)
-    }
-
-    if (showRemoveDownloadDialog) {
-        DefaultDialog(
-            onDismiss = { showRemoveDownloadDialog = false },
-            content = {
-                Text(
-                    text = stringResource(R.string.remove_download_playlist_confirm, playlist),
-                    style = MaterialTheme.typography.bodyLarge,
-                    modifier = Modifier.padding(horizontal = 18.dp),
-                )
-            },
-            buttons = {
-                TextButton(
-                    onClick = { showRemoveDownloadDialog = false },
-                ) {
-                    Text(text = stringResource(android.R.string.cancel))
-                }
-
-                TextButton(
-                    onClick = {
-                        showRemoveDownloadDialog = false
-                        songs!!.forEach { song ->
-                            DownloadService.sendRemoveDownload(
-                                context,
-                                ExoDownloadService::class.java,
-                                song.song.id,
-                                false,
-                            )
-                        }
-                    },
-                ) {
-                    Text(text = stringResource(android.R.string.ok))
-                }
-            },
-        )
-    }
+    val playlistDownloads by downloadUtil.downloads.collectAsState()
+    val playlistActions = rememberPlaylistActions(
+        playlistId = "auto:${viewModel.playlist}:$likeSource",
+        title = playlist,
+        tracks = remember(songs) { songs.orEmpty().map { it.toMediaMetadata() } },
+        downloads = playlistDownloads,
+        onShuffleNormally = {
+            if (!songs.isNullOrEmpty()) playerConnection.playQueue(ListQueue(playlist, songs.shuffled().map { it.toMediaItem() }))
+        },
+    )
 
     val state = rememberLazyListState()
     val database = LocalDatabase.current
@@ -447,7 +393,7 @@ fun AutoPlaylistScreen(
                 state = state,
                 contentPadding = LocalPlayerAwareWindowInsets.current.asPaddingValues(),
             ) {
-                if (viewModel.playlist == "liked") item(key = "like_sources") {
+                if (viewModel.playlist == "liked" && (spotifySyncing || spotifyError != null)) item(key = "spotify_sync_status") {
                     Column(Modifier.fillMaxWidth().padding(horizontal = 16.dp).padding(vertical = 8.dp)) {
                         if (spotifySyncing) androidx.compose.material3.LinearProgressIndicator(Modifier.fillMaxWidth())
                         spotifyError?.let { error -> Text(error); TextButton(onClick = { viewModel.syncSpotifyLikes() }) { Text("Retry Spotify sync") } }
@@ -455,9 +401,13 @@ fun AutoPlaylistScreen(
                 }
                 if (songs != null) {
                     if (songs!!.isEmpty()) {
-                        if (viewModel.playlist == "liked") item {
-                            PlaylistSortControls(sortType, sortDescending, onSortTypeChange, onSortDescendingChange,
-                                likeSource, { viewModel.likeSource.value = it }, availableLikeSources)
+                        if (viewModel.playlist == "liked" && contents?.hasLikesAcrossSources == true) item(key = "empty_like_source") {
+                            LikeSourceSelector(
+                                likeSource,
+                                { viewModel.likeSource.value = it },
+                                Modifier.fillMaxWidth().padding(horizontal = 12.dp),
+                                availableLikeSources,
+                            )
                         }
                         item {
                             EmptyPlaceholder(
@@ -523,69 +473,7 @@ fun AutoPlaylistScreen(
                                             )
 
                                             Row {
-                                                when (downloadState) {
-                                                    Download.STATE_COMPLETED -> {
-                                                        IconButton(
-                                                            onClick = {
-                                                                showRemoveDownloadDialog = true
-                                                            },
-                                                        ) {
-                                                            Icon(
-                                                                painter = painterResource(R.drawable.offline),
-                                                                contentDescription = null,
-                                                            )
-                                                        }
-                                                    }
-
-                                                    Download.STATE_DOWNLOADING -> {
-                                                        IconButton(
-                                                            onClick = {
-                                                                songs!!.forEach { song ->
-                                                                    DownloadService.sendRemoveDownload(
-                                                                        context,
-                                                                        ExoDownloadService::class.java,
-                                                                        song.song.id,
-                                                                        false,
-                                                                    )
-                                                                }
-                                                            },
-                                                        ) {
-                                                            CircularProgressIndicator(
-                                                                strokeWidth = 2.dp,
-                                                                modifier = Modifier.size(24.dp),
-                                                            )
-                                                        }
-                                                    }
-
-                                                    else -> {
-                                                        IconButton(
-                                                            onClick = {
-                                                                songs!!.forEach { song ->
-                                                                    val downloadRequest =
-                                                                        DownloadRequest
-                                                                            .Builder(
-                                                                                song.song.id,
-                                                                                song.song.id.toUri(),
-                                                                            )
-                                                                            .setCustomCacheKey(song.song.id)
-                                                                            .setData(song.song.title.toByteArray())
-                                                                            .build()
-                                                                    DownloadService.sendAddDownload(
-                                                                        context,
-                                                                        ExoDownloadService::class.java,
-                                                                        downloadRequest,
-                                                                        false,
-                                                                    )
-                                                                }
-                                                            },
-                                                        ) {
-                                                            Icon(
-                                                                painter = painterResource(R.drawable.download),
-                                                                contentDescription = null,
-                                                            )
-                                                        }
-                                                    }
-                                                }
+                                                PlaylistDownloadButton(playlistActions, showRipple = false)
 
                                                 IconButton(
                                                     onClick = {
@@ -626,15 +514,7 @@ fun AutoPlaylistScreen(
                                         }
 
                                         OutlinedButton(
-                                            onClick = {
-                                                playerConnection.playQueue(
-                                                    ListQueue(
-                                                        title = playlist,
-                                                        items = songs!!.shuffled()
-                                                            .map { it.toMediaItem() },
-                                                    ),
-                                                )
-                                            },
+                                            onClick = playlistActions.shuffle,
                                             contentPadding = ButtonDefaults.ButtonWithIconContentPadding,
                                             modifier = Modifier.weight(1f),
                                         ) {

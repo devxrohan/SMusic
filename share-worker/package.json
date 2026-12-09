@@ -1,0 +1,16 @@
+{
+  "name": "smusic-share-worker",
+  "private": true,
+  "type": "module",
+  "scripts": {
+    "test": "node --test *.test.mjs",
+    "bundle": "esbuild worker.mjs --bundle --platform=browser --format=esm --minify-identifiers --minify-syntax --legal-comments=inline --outfile=dist/worker.mjs"
+  },
+  "dependencies": {
+    "asn1js": "4.1.0",
+    "pkijs": "4.0.1"
+  },
+  "devDependencies": {
+    "esbuild": "0.28.2"
+  }
+}

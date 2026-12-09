@@ -114,6 +114,10 @@ import com.devxrohan.smusic.constants.SlimNavBarKey
 import com.devxrohan.smusic.constants.NavBarStyle
 import com.devxrohan.smusic.constants.StopMusicOnTaskClearKey
 import com.devxrohan.smusic.db.MusicDatabase
+import com.devxrohan.smusic.share.nearby.SMusicShareLink
+import com.devxrohan.smusic.share.nearby.SharedPlaylist
+import com.devxrohan.smusic.share.nearby.SharedPlaylistDialog
+import com.devxrohan.smusic.share.nearby.SharedPlaylistUnavailable
 import com.devxrohan.smusic.db.entities.SearchHistory
 import com.devxrohan.smusic.models.toMediaMetadata
 import com.devxrohan.smusic.playback.DownloadUtil
@@ -279,8 +283,8 @@ class MainActivity : ComponentActivity() {
     }
 
     override fun onNewIntent(intent: android.content.Intent) {
-        super.onNewIntent(intent)
         setIntent(intent)
+        super.onNewIntent(intent)
     }
 
     override fun onCreate(savedInstanceState: Bundle?) {
@@ -860,10 +864,80 @@ class MainActivity : ComponentActivity() {
                             }
 
                             val coroutineScope = rememberCoroutineScope()
+                            var sharedPlaylist by remember { mutableStateOf<SharedPlaylist?>(null) }
                             var sharedSong: SongItem? by remember {
                                 mutableStateOf(null)
                             }
+                            var consumedShareUri by rememberSaveable { mutableStateOf<String?>(null) }
                             DisposableEffect(Unit) {
+                                var shareLoadJob: kotlinx.coroutines.Job? = null
+                                fun openMusic(uri: android.net.Uri) {
+                                    when (val path = uri.pathSegments.firstOrNull()) {
+                                        "playlist" ->
+                                            (uri.getQueryParameter("id") ?: uri.getQueryParameter("list"))?.let { playlistId ->
+                                                if (playlistId.startsWith("OLAK5uy_")) {
+                                                    coroutineScope.launch {
+                                                        YouTube
+                                                            .albumSongs(playlistId)
+                                                            .onSuccess { songs ->
+                                                                songs.firstOrNull()?.album?.id?.let { browseId ->
+                                                                    navController.navigate("album/$browseId")
+                                                                }
+                                                            }.onFailure {
+                                                                reportException(it)
+                                                            }
+                                                    }
+                                                } else {
+                                                    navController.navigate("online_playlist/$playlistId")
+                                                }
+                                            }
+
+                                        "browse" ->
+                                            uri.lastPathSegment?.let { browseId ->
+                                                navController.navigate("album/$browseId")
+                                            }
+
+                                        "channel", "c" ->
+                                            uri.lastPathSegment?.let { artistId ->
+                                                navController.navigate("artist/$artistId")
+                                            }
+
+                                        "artist" ->
+                                            uri.getQueryParameter("id")?.let { artistId ->
+                                                navController.navigate("artist/$artistId")
+                                            }
+
+                                        else ->
+                                            when {
+                                                path == "watch" -> uri.getQueryParameter("v")
+                                                uri.host == "youtu.be" -> path
+                                                uri.host == "play.smusic.app" && path == "song" -> uri.getQueryParameter("id")
+                                                uri.host == "play.smusic.app" -> path
+                                                else -> null
+                                            }?.let { videoId ->
+                                                coroutineScope.launch {
+                                                    withContext(Dispatchers.IO) {
+                                                        YouTube.queue(listOf(videoId))
+                                                    }.onSuccess { tracks ->
+                                                        val track = tracks.firstOrNull() ?: return@onSuccess
+                                                        val connection = kotlinx.coroutines.withTimeoutOrNull(5_000) {
+                                                            while (playerConnection == null) delay(50)
+                                                            playerConnection
+                                                        }
+                                                        connection?.playQueue(
+                                                            YouTubeQueue(
+                                                                WatchEndpoint(videoId = track.id),
+                                                                track.toMediaMetadata()
+                                                            )
+                                                        )
+                                                    }.onFailure {
+                                                        reportException(it)
+                                                    }
+                                                }
+                                            }
+                                    }
+                                }
+
                                 val listener =
                                     Consumer<Intent> { intent ->
                                         // Taps on the update / announcement notifications.
@@ -872,6 +946,7 @@ class MainActivity : ComponentActivity() {
                                             when {
                                                 destination == "settings/update" -> navController.navigate(com.devxrohan.smusic.ui.screens.settings.CheckForUpdateRoute)
                                                 destination == "announcement" -> navController.navigate(com.devxrohan.smusic.ui.screens.settings.AnnouncementRoute)
+                                                destination.matches(Regex("local_playlist/LP[A-Za-z]{8}")) -> navController.navigate(destination)
                                                 // Hand-off from SharedMusicIdentificationActivity (Find Music via share).
                                                 destination.startsWith("search/") -> navController.navigate(destination)
                                             }
@@ -895,67 +970,43 @@ class MainActivity : ComponentActivity() {
                                             }
                                         }
 
-                                        val uri = intent.data ?: intent.extras?.getString(Intent.EXTRA_TEXT)
+                                        val receivedUri = intent.data ?: intent.extras?.getString(Intent.EXTRA_TEXT)
                                             ?.toUri() ?: return@Consumer
-                                        when (val path = uri.pathSegments.firstOrNull()) {
-                                            "playlist" ->
-                                                (uri.getQueryParameter("id") ?: uri.getQueryParameter("list"))?.let { playlistId ->
-                                                    if (playlistId.startsWith("OLAK5uy_")) {
-                                                        coroutineScope.launch {
-                                                            YouTube
-                                                                .albumSongs(playlistId)
-                                                                .onSuccess { songs ->
-                                                                    songs.firstOrNull()?.album?.id?.let { browseId ->
-                                                                        navController.navigate("album/$browseId")
-                                                                    }
-                                                                }.onFailure {
-                                                                    reportException(it)
-                                                                }
+                                        val uri = if (SMusicShareLink.handles(receivedUri)) {
+                                            shareLoadJob?.cancel()
+                                            consumedShareUri = receivedUri.toString()
+                                            if (this@MainActivity.intent === intent) {
+                                                setIntent(Intent(this@MainActivity, MainActivity::class.java))
+                                            }
+                                            SMusicShareLink.sharedPlaylistKey(receivedUri)?.let { key ->
+                                                shareLoadJob = coroutineScope.launch {
+                                                    try {
+                                                        when (val share = SMusicShareLink.loadShare(this@MainActivity, key)) {
+                                                            is com.devxrohan.smusic.share.nearby.OnlineShare.Playlist -> sharedPlaylist = share.value
+                                                            is com.devxrohan.smusic.share.nearby.OnlineShare.Catalogue -> openMusic(share.uri)
                                                         }
-                                                    } else {
-                                                        navController.navigate("online_playlist/$playlistId")
+                                                    } catch (cancelled: kotlinx.coroutines.CancellationException) {
+                                                        throw cancelled
+                                                    } catch (_: SharedPlaylistUnavailable) {
+                                                        android.widget.Toast.makeText(this@MainActivity,
+                                                            "Share link expired or is unavailable. Ask for a new link.",
+                                                            android.widget.Toast.LENGTH_LONG).show()
+                                                    } catch (_: Exception) {
+                                                        android.widget.Toast.makeText(this@MainActivity,
+                                                            "Could not open this share link.", android.widget.Toast.LENGTH_SHORT).show()
                                                     }
                                                 }
-
-                                            "browse" ->
-                                                uri.lastPathSegment?.let { browseId ->
-                                                    navController.navigate("album/$browseId")
-                                                }
-
-                                            "channel", "c" ->
-                                                uri.lastPathSegment?.let { artistId ->
-                                                    navController.navigate("artist/$artistId")
-                                                }
-
-                                            "artist" ->
-                                                uri.getQueryParameter("id")?.let { artistId ->
-                                                    navController.navigate("artist/$artistId")
-                                                }
-
-                                            else ->
-                                                when {
-                                                    path == "watch" -> uri.getQueryParameter("v")
-                                                    uri.host == "youtu.be" -> path
-                                                    uri.host == "play.smusic.app" && path == "song" -> uri.getQueryParameter("id")
-                                                    uri.host == "play.smusic.app" -> path
-                                                    else -> null
-                                                }?.let { videoId ->
-                                                    coroutineScope.launch {
-                                                        withContext(Dispatchers.IO) {
-                                                            YouTube.queue(listOf(videoId))
-                                                        }.onSuccess {
-                                                            playerConnection?.playQueue(
-                                                                YouTubeQueue(
-                                                                    WatchEndpoint(videoId = it.firstOrNull()?.id),
-                                                                    it.firstOrNull()?.toMediaMetadata()
-                                                                )
-                                                            )
-                                                        }.onFailure {
-                                                            reportException(it)
-                                                        }
-                                                    }
-                                                }
-                                        }
+                                                return@Consumer
+                                            }
+                                            if (SMusicShareLink.isLegacyPlaylistSnapshot(receivedUri)) {
+                                                android.widget.Toast.makeText(this@MainActivity,
+                                                    "This old playlist link is unsupported. Ask for a new link.",
+                                                    android.widget.Toast.LENGTH_LONG).show()
+                                                return@Consumer
+                                            }
+                                            SMusicShareLink.resolve(receivedUri) ?: return@Consumer
+                                        } else receivedUri
+                                        openMusic(uri)
                                     }
 
                                 addOnNewIntentListener(listener)
@@ -964,10 +1015,17 @@ class MainActivity : ComponentActivity() {
                                         while (navController.currentDestination == null) {
                                             delay(50)
                                         }
-                                        listener.accept(initialIntent)
+                                        val initialUri = initialIntent.data
+                                            ?: initialIntent.getStringExtra(Intent.EXTRA_TEXT)?.toUri()
+                                        if (initialUri == null || !SMusicShareLink.handles(initialUri) ||
+                                            initialUri.toString() != consumedShareUri
+                                        ) listener.accept(initialIntent)
                                     }
                                 }
-                                onDispose { removeOnNewIntentListener(listener) }
+                                onDispose {
+                                    shareLoadJob?.cancel()
+                                    removeOnNewIntentListener(listener)
+                                }
                             }
 
                             val currentTitle = remember(navBackStackEntry) {
@@ -1414,6 +1472,16 @@ class MainActivity : ComponentActivity() {
                                     modifier = Modifier.align(Alignment.BottomCenter)
                                 )
 
+                                sharedPlaylist?.let { playlist ->
+                                    SharedPlaylistDialog(
+                                        playlist, database,
+                                        onDismiss = { sharedPlaylist = null },
+                                        onSaved = { playlistId ->
+                                            sharedPlaylist = null
+                                            navController.navigate("local_playlist/$playlistId")
+                                        },
+                                    )
+                                }
                                 sharedSong?.let { song ->
                                     playerConnection?.let {
                                         Dialog(

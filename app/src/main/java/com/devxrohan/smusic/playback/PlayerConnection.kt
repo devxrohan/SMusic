@@ -91,6 +91,8 @@ class PlayerConnection(
     internal val artworkVideoId = MutableStateFlow<String?>(null)
     private val _dismissedBestPartTrack = MutableStateFlow<String?>(null)
     internal val dismissedBestPartTrack = _dismissedBestPartTrack.asStateFlow()
+    private var bestPartShownAt: Long? = null
+    private var bestPartTrackId: String? = null
 
     val mediaMetadata: StateFlow<com.devxrohan.smusic.models.MediaMetadata?> =
         _mediaMetadata.asStateFlow()
@@ -104,7 +106,9 @@ class PlayerConnection(
     }
 
     val currentFormat = mediaMetadata.flatMapLatest { metadata ->
-        database.format(metadata?.id)
+        combine(database.format(metadata?.id), service.activeAudioFormat) { cached, live ->
+            cached ?: live?.takeIf { it.id == metadata?.id }
+        }
     }
 
     // Estados de la cola de reproducción
@@ -480,12 +484,25 @@ class PlayerConnection(
         val duration = activePlayer.duration
         if (activePlayer.currentMediaItem?.mediaId != trackId || duration <= 0) return false
         activePlayer.seekTo(positionMs.coerceIn(0, duration))
-        _dismissedBestPartTrack.value = trackId
+        dismissBestPart(trackId)
         return true
     }
 
+    internal fun dismissBestPart(trackId: String) {
+        if (player.currentMediaItem?.mediaId == trackId) _dismissedBestPartTrack.value = trackId
+    }
+
+    internal fun bestPartVisibleTimeLeft(): Long {
+        val now = android.os.SystemClock.elapsedRealtime()
+        val startedAt = bestPartShownAt ?: now.also { bestPartShownAt = it }
+        return (12_000 - (now - startedAt)).coerceAtLeast(0)
+    }
+
     private fun updateBestPartTrack(trackId: String?) {
-        if (_dismissedBestPartTrack.value != trackId) _dismissedBestPartTrack.value = null
+        if (bestPartTrackId == trackId) return
+        bestPartTrackId = trackId
+        _dismissedBestPartTrack.value = null
+        bestPartShownAt = null
     }
 
     internal fun removeQueueEntry(windowUid: Any): Pair<Int, MediaItem>? {

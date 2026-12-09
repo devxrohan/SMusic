@@ -2,6 +2,9 @@
 
 package com.devxrohan.smusic.ui.menu
 
+import com.devxrohan.smusic.share.nearby.NearbyItem
+import com.devxrohan.smusic.share.nearby.NearbyShare
+
 import com.devxrohan.smusic.utils.writeBackWithRetry
 import android.annotation.SuppressLint
 import android.content.Intent
@@ -25,8 +28,7 @@ import androidx.compose.material3.LocalContentColor
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
-import androidx.compose.material3.TextField
-import androidx.compose.material3.TextFieldDefaults
+import androidx.compose.material3.OutlinedTextField
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.collectAsState
@@ -42,7 +44,6 @@ import androidx.compose.ui.graphics.ColorFilter
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.res.painterResource
 import androidx.compose.ui.res.stringResource
-import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.unit.dp
 import androidx.core.net.toUri
 import androidx.media3.exoplayer.offline.Download
@@ -92,6 +93,7 @@ fun YouTubePlaylistMenu(
     canSelect: Boolean = false,
     onRefresh: () -> Unit = {},
     isSimilarTo: Boolean = false,
+    extraItems: androidx.compose.foundation.lazy.grid.LazyGridScope.() -> Unit = {},
 ) {
     val context = LocalContext.current
     val database = LocalDatabase.current
@@ -258,17 +260,12 @@ fun YouTubePlaylistMenu(
         DefaultDialog(
             onDismiss = { showRenameDialog = false },
             content = {
-                TextField(
+                OutlinedTextField(
                     value = renameText,
                     onValueChange = { renameText = it },
                     singleLine = true,
-                    colors = TextFieldDefaults.colors(
-                        focusedContainerColor = Color.Transparent,
-                        unfocusedContainerColor = Color.Transparent,
-                        focusedIndicatorColor = Color.Transparent,
-                        unfocusedIndicatorColor = Color.Transparent,
-                        disabledIndicatorColor = Color.Transparent,
-                    ),
+                    shape = MaterialTheme.shapes.large,
+                    colors = com.devxrohan.smusic.ui.component.formTextFieldColors(),
                     modifier = Modifier.padding(horizontal = 18.dp)
                 )
             },
@@ -372,6 +369,7 @@ fun YouTubePlaylistMenu(
             ),
     ) {
 
+        extraItems()
         playlist.playEndpoint?.let {
             GridMenuItem(
                 icon = R.drawable.play,
@@ -519,7 +517,10 @@ fun YouTubePlaylistMenu(
             title = R.string.share,
         ) {
             onDismiss()
-            android.widget.Toast.makeText(context, R.string.coming_soon, android.widget.Toast.LENGTH_SHORT).show()
+            NearbyShare.send(context, NearbyItem.playlist(
+                playlist.id, playlist.title, tracks = songs.map { it.toMediaMetadata() }, artwork = playlist.thumbnail,
+                creator = playlist.author?.name, countLabel = playlist.songCountText,
+            ))
         }
 
         if (canSelect) {

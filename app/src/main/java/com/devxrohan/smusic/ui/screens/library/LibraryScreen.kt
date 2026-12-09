@@ -71,14 +71,14 @@ fun LibraryScreen(navController: NavController) {
             subtitle = stringResource(R.string.category_artists_description),
             iconRes = R.drawable.artist,
             route = "library/artists"
-        )
+        ),
     ).let { libraryItems ->
         libraryItems + LibraryCategoryItem(
             title = stringResource(R.string.ui_listening_stats),
             subtitle = stringResource(R.string.category_stats_description),
             iconRes = R.drawable.settings_statistics_rounded,
             route = "stats"
-        )
+        ) + LibraryCategoryItem("SMusic Drop", "Share with nearby devices", R.drawable.share, "library/drop")
     }
 
     Column(
@@ -112,7 +112,7 @@ fun LibraryScreen(navController: NavController) {
                     onClick = { navController.navigate(item.route) },
                     badgeShape = when (item.route) {
                         "library/playlists", "local_songs" -> CategoryBadgeShape.CLOVER
-                        "history", "auto_playlist/downloaded" -> CategoryBadgeShape.SOFT_STAR
+                        "history", "auto_playlist/downloaded", "library/drop" -> CategoryBadgeShape.SOFT_STAR
                         "stats" -> CategoryBadgeShape.BLOOM
                         else -> CategoryBadgeShape.FLOWER
                     },

@@ -2,6 +2,9 @@
 
 package com.devxrohan.smusic.ui.menu
 
+import com.devxrohan.smusic.share.nearby.NearbyItem
+import com.devxrohan.smusic.share.nearby.NearbyShare
+
 import android.annotation.SuppressLint
 import android.content.Intent
 import androidx.compose.foundation.Image
@@ -351,7 +354,8 @@ fun YouTubeAlbumMenu(
             title = R.string.share,
         ) {
             onDismiss()
-            android.widget.Toast.makeText(context, R.string.coming_soon, android.widget.Toast.LENGTH_SHORT).show()
+            NearbyShare.send(context, NearbyItem.album(albumItem.id, albumItem.title, albumItem.thumbnail,
+                albumItem.artists?.joinToString { it.name }))
         }
         GridMenuItem(icon = { com.devxrohan.smusic.ui.component.SpeedDialPinIcon(speedDialPin.pinned, speedDialPin.error != null) },
             title = R.string.speed_dial, enabled = !speedDialPin.busy, subtitle = speedDialPin.error,

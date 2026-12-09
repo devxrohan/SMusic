@@ -288,8 +288,17 @@ fun NavGraphBuilder.navigationBuilder(
         }
     }
     composable("library/playlists") {
-        LibraryPage(stringResource(R.string.playlists), navController, scrollBehavior) {
-            LibraryPlaylistsScreen(navController, filterContent = { })
+        LibraryPlaylistsScreen(navController, filterContent = { }, scrollBehavior = scrollBehavior)
+    }
+    composable("library/playlists/folder/{folderId}") { entry ->
+        LibraryPlaylistsScreen(
+            navController, filterContent = { }, scrollBehavior = scrollBehavior,
+            folderId = entry.arguments?.getString("folderId"),
+        )
+    }
+    composable("library/drop") {
+        LibraryPage("SMusic Drop", navController, scrollBehavior) {
+            com.devxrohan.smusic.ui.screens.library.LibraryDropScreen()
         }
     }
         composable("settings") {
@@ -315,6 +324,9 @@ fun NavGraphBuilder.navigationBuilder(
     }
     composable("settings/privacy") {
         PrivacySettings(navController, scrollBehavior)
+    }
+    composable("settings/privacy/debug-logs") {
+        com.devxrohan.smusic.ui.screens.settings.DebugLogsScreen(navController, scrollBehavior)
     }
     // --- Account integration ---
     composable("settings/account") {

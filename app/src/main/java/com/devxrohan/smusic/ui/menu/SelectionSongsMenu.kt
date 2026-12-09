@@ -306,15 +306,10 @@ fun SelectionMediaMetadataMenu(
 
     AddToPlaylistDialog(
         isVisible = showChoosePlaylistDialog,
-        onGetSong = { playlist ->
-            coroutineScope.launch(Dispatchers.IO) {
-                songSelection.forEach { song ->
-                    playlist.playlist.browseId?.let { browseId ->
-                        writeBackWithRetry { YouTube.addToPlaylist(browseId, song.id) }
-                    }
-                }
-            }
-            songSelection.map { it.id }
+        onGetSong = {
+            val selection = songSelection.toList()
+            database.withTransaction { selection.forEach { insert(it) } }
+            selection.map { it.id }
         },
         onDismiss = {
             showChoosePlaylistDialog = false

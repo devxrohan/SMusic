@@ -2,6 +2,9 @@
 
 package com.devxrohan.smusic.ui.menu
 
+import com.devxrohan.smusic.share.nearby.NearbyItem
+import com.devxrohan.smusic.share.nearby.NearbyShare
+
 import com.devxrohan.smusic.utils.refetchTrackMetadata
 
 import com.devxrohan.smusic.utils.writeBackWithRetry
@@ -386,7 +389,7 @@ fun SongMenu(
                 .clip(RoundedCornerShape(8.dp))
                 .clickable {
                     onDismiss()
-                    android.widget.Toast.makeText(context, R.string.coming_soon, android.widget.Toast.LENGTH_SHORT).show()
+                    NearbyShare.send(context, NearbyItem.song(song.toMediaMetadata()), song.id)
                 }
                 .height(72.dp)
                 .padding(10.dp),

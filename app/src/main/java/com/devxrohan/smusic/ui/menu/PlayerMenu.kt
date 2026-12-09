@@ -4,6 +4,9 @@
 
 package com.devxrohan.smusic.ui.menu
 
+import com.devxrohan.smusic.share.nearby.NearbyItem
+import com.devxrohan.smusic.share.nearby.NearbyShare
+
 import com.devxrohan.smusic.utils.writeBackWithRetry
 import android.app.Activity
 import android.content.Intent
@@ -632,7 +635,7 @@ fun PlayerMenu(
                             colors = androidx.compose.material3.ListItemDefaults.colors(containerColor = Color.Transparent),
                             modifier = Modifier.clickable {
                                 onDismiss()
-                                android.widget.Toast.makeText(context, R.string.coming_soon, android.widget.Toast.LENGTH_SHORT).show()
+                                NearbyShare.send(context, NearbyItem.song(mediaMetadata), mediaMetadata.id)
                             }
                         )
                     }

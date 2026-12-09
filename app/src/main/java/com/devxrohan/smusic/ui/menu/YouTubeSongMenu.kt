@@ -2,6 +2,9 @@
 
 package com.devxrohan.smusic.ui.menu
 
+import com.devxrohan.smusic.share.nearby.NearbyItem
+import com.devxrohan.smusic.share.nearby.NearbyShare
+
 import com.devxrohan.smusic.utils.writeBackWithRetry
 import android.Manifest
 import android.annotation.SuppressLint
@@ -384,7 +387,7 @@ fun YouTubeSongMenu(
             title = R.string.share,
         ) {
             onDismiss()
-            android.widget.Toast.makeText(context, R.string.coming_soon, android.widget.Toast.LENGTH_SHORT).show()
+            NearbyShare.send(context, NearbyItem.song(song.toMediaMetadata()), song.id)
         }
         GridMenuItem(icon = { com.devxrohan.smusic.ui.component.SpeedDialPinIcon(speedDialPin.pinned, speedDialPin.error != null) },
             title = R.string.speed_dial, enabled = !speedDialPin.busy, subtitle = speedDialPin.error,

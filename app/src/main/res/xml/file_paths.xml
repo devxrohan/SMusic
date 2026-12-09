@@ -1,5 +1,7 @@
 <?xml version="1.0" encoding="utf-8"?>
 <paths>
+    <external-path name="nearby_music" path="Music/SMusic/Nearby/" />
+    <external-path name="nearby_downloads" path="Download/SMusic/Nearby/" />
 
 
     <!-- Permite acceder a archivos en la carpeta de descargas externa -->

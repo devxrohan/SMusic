@@ -8,9 +8,16 @@ internal object SpotifySyncPolicy {
     }
     fun activeLikeSource(selected: String, available: Set<String>): String = selected.takeIf { it in available } ?: "all"
 
-    fun likedIds(local: Set<String>, spotify: Set<String>, youtube: Set<String>, source: String, smusic: Set<String> = emptySet()): Set<String> =
+    fun likedIds(
+        local: Set<String>,
+        spotify: Set<String>,
+        youtube: Set<String>,
+        source: String,
+        smusic: Set<String> = emptySet(),
+        youtubeImportedOnly: Set<String> = emptySet(),
+    ): Set<String> =
         when (source) {
-            "smusic" -> smusic
+            "smusic" -> (local - youtubeImportedOnly) + smusic
             "spotify" -> spotify
             "youtube" -> youtube
             else -> local + spotify + youtube + smusic

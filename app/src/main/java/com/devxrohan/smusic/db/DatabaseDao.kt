@@ -148,6 +148,12 @@ interface DatabaseDao {
     @Query("SELECT * FROM playlist_song_map WHERE playlistId = :playlistId ORDER BY position")
     fun playlistSongs(playlistId: String): Flow<List<PlaylistSong>>
 
+    @Query("SELECT * FROM playlist WHERE name = :name AND browseId IS NULL AND bookmarkedAt IS NULL")
+    suspend fun unbookmarkedLocalPlaylists(name: String): List<PlaylistEntity>
+
+    @Query("SELECT songId FROM playlist_song_map WHERE playlistId = :playlistId ORDER BY position")
+    suspend fun playlistTrackIds(playlistId: String): List<String>
+
     @Transaction
     @Query(
         "SELECT song.* FROM song_artist_map " +
@@ -1113,6 +1119,24 @@ interface DatabaseDao {
         block: (SongEntity) -> SongEntity = { it },
     ) {
         if (insert(mediaMetadata.toSongEntity().let(block)) == -1L) return
+        insertTrackArtists(mediaMetadata)
+    }
+
+    @Transaction
+    fun fillSharedTrackDetails(track: MediaMetadata, placeholderTitle: String) {
+        val existing = getSongById(track.id)?.song ?: return
+        if (existing.title != placeholderTitle || existing.duration != -1) return
+        update(existing.copy(
+            title = track.title,
+            duration = track.duration,
+            thumbnailUrl = track.thumbnailUrl ?: existing.thumbnailUrl,
+            albumId = track.album?.id,
+            albumName = track.album?.title,
+        ))
+        insertTrackArtists(track)
+    }
+
+    private fun insertTrackArtists(mediaMetadata: MediaMetadata) {
         mediaMetadata.artists.forEachIndexed { index, artist ->
             val artistId =
                 artist.id ?: artistByName(artist.name)?.id ?: ArtistEntity.generateArtistId()

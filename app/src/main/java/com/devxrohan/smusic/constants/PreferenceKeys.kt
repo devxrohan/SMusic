@@ -418,6 +418,7 @@ enum class SearchSource {
 
 val VisitorDataKey = stringPreferencesKey("visitorData")
 val DataSyncIdKey = stringPreferencesKey("dataSyncId")
+val YouTubeDelegatedPageIdKey = stringPreferencesKey("youtube_delegated_page_id")
 val AccountPhotoUrlKey = stringPreferencesKey("account_photo_url")
 val InnerTubeCookieKey = stringPreferencesKey("innerTubeCookie")
 /** Deprecated: the Guest/YouTube split was removed (one unified profile). Kept only so old installs can clean it up. */

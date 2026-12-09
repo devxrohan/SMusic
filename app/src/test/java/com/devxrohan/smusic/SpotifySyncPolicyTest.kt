@@ -34,7 +34,37 @@ class SpotifySyncPolicyTest {
     }
 
     @Test fun youtubeImportsDoNotBecomeSMusicLikesWithoutAnAppLike() {
-        assertTrue(SpotifySyncPolicy.likedIds(setOf("youtube"), emptySet(), setOf("youtube"), "smusic").isEmpty())
+        assertTrue(SpotifySyncPolicy.likedIds(
+            setOf("youtube"), emptySet(), setOf("youtube"), "smusic",
+            youtubeImportedOnly = setOf("youtube"),
+        ).isEmpty())
+    }
+
+    @Test fun olderLocalLikesAppearAlongsideExplicitSMusicLikes() {
+        assertEquals(
+            setOf("old-local", "new-local", "shared"),
+            SpotifySyncPolicy.likedIds(
+                local = setOf("old-local", "spotify", "youtube", "shared"),
+                spotify = setOf("spotify", "shared"),
+                youtube = setOf("youtube"),
+                source = "smusic",
+                smusic = setOf("new-local", "shared"),
+                youtubeImportedOnly = setOf("youtube", "spotify"),
+            ),
+        )
+    }
+
+    @Test fun remoteMembershipDoesNotHideAnOlderLocalLike() {
+        assertEquals(
+            setOf("also-on-spotify", "also-on-youtube"),
+            SpotifySyncPolicy.likedIds(
+                local = setOf("also-on-spotify", "also-on-youtube", "youtube-import"),
+                spotify = setOf("also-on-spotify"),
+                youtube = setOf("also-on-youtube", "youtube-import"),
+                source = "smusic",
+                youtubeImportedOnly = setOf("youtube-import"),
+            ),
+        )
     }
 
     @Test fun playlistSongBlockDoesNotDependOnItsRowPosition() {

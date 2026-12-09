@@ -11,6 +11,7 @@ import androidx.lifecycle.SavedStateHandle
 import androidx.lifecycle.ViewModel
 import androidx.lifecycle.viewModelScope
 import androidx.media3.exoplayer.offline.Download
+import androidx.room.withTransaction
 import com.devxrohan.smusic.innertube.YouTube
 import com.devxrohan.smusic.constants.AlbumFilter
 import com.devxrohan.smusic.constants.AlbumFilterKey
@@ -247,8 +248,9 @@ class LibraryPlaylistsViewModel
 @Inject
 constructor(
     @ApplicationContext context: Context,
-    database: MusicDatabase,
+    private val database: MusicDatabase,
     private val syncUtils: SyncUtils,
+    private val spotifyLibrary: com.devxrohan.smusic.spotify.SpotifyLibraryRepository,
 ) : ViewModel() {
     val allPlaylists =
         context.dataStore.data
@@ -262,6 +264,15 @@ constructor(
 
     fun sync() {
         viewModelScope.launch(Dispatchers.IO) { syncUtils.syncSavedPlaylists() }
+    }
+
+    internal suspend fun loadFolderTracks(
+        playlists: List<com.devxrohan.smusic.db.entities.Playlist>,
+        allowNetwork: Boolean = true,
+    ) = com.devxrohan.smusic.playback.loadPlaylistFolderTracks(playlists, database, spotifyLibrary, allowNetwork)
+
+    internal suspend fun saveFolderTracksForDownload(tracks: List<com.devxrohan.smusic.models.MediaMetadata>) {
+        database.withTransaction { tracks.forEach { database.insert(it) } }
     }
 
     val topValue =

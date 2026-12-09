@@ -11,10 +11,13 @@ import com.devxrohan.smusic.constants.SongSortDescendingKey
 import com.devxrohan.smusic.constants.SongSortType
 import com.devxrohan.smusic.constants.SongSortTypeKey
 import com.devxrohan.smusic.db.MusicDatabase
+import com.devxrohan.smusic.db.entities.Song
 import com.devxrohan.smusic.extensions.reversed
 import com.devxrohan.smusic.extensions.toEnum
 import com.devxrohan.smusic.playback.DownloadUtil
+import com.devxrohan.smusic.spotify.SpotifySyncPolicy
 import com.devxrohan.smusic.utils.SyncUtils
+import com.devxrohan.smusic.utils.YouTubeImportedOnlyLikedIdsKey
 import com.devxrohan.smusic.utils.dataStore
 import dagger.hilt.android.lifecycle.HiltViewModel
 import dagger.hilt.android.qualifiers.ApplicationContext
@@ -31,6 +34,8 @@ import kotlinx.coroutines.flow.map
 import kotlinx.coroutines.flow.stateIn
 import kotlinx.coroutines.launch
 import javax.inject.Inject
+
+internal data class AutoPlaylistContents(val songs: List<Song>, val hasLikesAcrossSources: Boolean = false)
 
 @OptIn(ExperimentalCoroutinesApi::class)
 @HiltViewModel
@@ -61,7 +66,7 @@ constructor(
     val playlist = savedStateHandle.get<String>("playlist")!!
 
     @OptIn(ExperimentalCoroutinesApi::class)
-    val likedSongs =
+    internal val playlistContents =
         context.dataStore.data
             .map {
                 it[SongSortTypeKey].toEnum(SongSortType.CREATE_DATE) to (it[SongSortDescendingKey]
@@ -75,7 +80,11 @@ constructor(
                             links.filterKeys { it.startsWith("track:") }.values.toSet() else emptySet()
                         val youtubeIds = preferences[com.devxrohan.smusic.utils.RemoteSeenLikedSongsKey].orEmpty().lineSequence().filter { it.isNotBlank() }.toSet()
                         val smusicIds = preferences[com.devxrohan.smusic.spotify.SMusicLikedIdsKey].orEmpty()
-                        val ids = com.devxrohan.smusic.spotify.SpotifySyncPolicy.likedIds(liked.map { it.id }.toSet(), spotifyIds, youtubeIds, source, smusicIds)
+                        val localIds = liked.map { it.id }.toSet()
+                        val ids = SpotifySyncPolicy.likedIds(
+                            localIds, spotifyIds, youtubeIds, source, smusicIds,
+                            preferences[YouTubeImportedOnlyLikedIdsKey].orEmpty(),
+                        )
                         val filtered = (liked + all.filter { it.id in ids }).distinctBy { it.id }.filter { it.id in ids }
                         val sorted = when (sortType) {
                             SongSortType.CREATE_DATE -> filtered.sortedBy { it.song.likedDate ?: it.song.inLibrary ?: java.time.LocalDateTime.MIN }
@@ -83,7 +92,10 @@ constructor(
                             SongSortType.ARTIST -> filtered.sortedBy { song -> song.artists.joinToString { it.name }.lowercase() }
                             SongSortType.PLAY_TIME -> filtered.sortedBy { it.song.totalPlayTime }
                         }
-                        sorted.reversed(descending)
+                        val hasLikesAcrossSources = sorted.isNotEmpty() || (source != "all" && (
+                            liked.isNotEmpty() || all.any { it.id in spotifyIds || it.id in youtubeIds || it.id in smusicIds }
+                        ))
+                        AutoPlaylistContents(sorted.reversed(descending), hasLikesAcrossSources)
                     }
                     "downloaded" -> downloadUtil.downloads.flatMapLatest { downloads ->
                         database.allSongs()
@@ -105,13 +117,13 @@ constructor(
                                     }
 
                                     SongSortType.PLAY_TIME -> songs.sortedBy { it.song.totalPlayTime }
-                                }.reversed(descending)
+                                }.reversed(descending).let { AutoPlaylistContents(it) }
                             }
                     }
 
-                    else -> MutableStateFlow(emptyList())
+                    else -> MutableStateFlow(AutoPlaylistContents(emptyList()))
                 }
-            }.stateIn(viewModelScope, SharingStarted.Lazily, emptyList())
+            }.stateIn(viewModelScope, SharingStarted.Lazily, AutoPlaylistContents(emptyList()))
 
     init {
         viewModelScope.launch {

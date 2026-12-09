@@ -13,11 +13,13 @@ import com.devxrohan.smusic.db.entities.PlaylistEntity
 import com.devxrohan.smusic.db.entities.PlaylistSongMap
 import com.devxrohan.smusic.db.entities.SongEntity
 import com.devxrohan.smusic.models.toMediaMetadata
+import com.devxrohan.smusic.spotify.SMusicLikedIdsKey
 import android.content.Context
 import com.devxrohan.smusic.constants.InnerTubeCookieKey
 import com.devxrohan.smusic.innertube.utils.parseCookieString
 import androidx.datastore.preferences.core.Preferences
 import androidx.datastore.preferences.core.edit
+import androidx.room.withTransaction
 import dagger.hilt.android.qualifiers.ApplicationContext
 import kotlinx.coroutines.flow.first
 import kotlinx.coroutines.flow.firstOrNull
@@ -59,21 +61,27 @@ class SyncUtils @Inject constructor(
             val songs = page.songs.reversed()
 
             val remoteIds = songs.map(SongItem::id).toSet()
-            // Only undo likes that were removed on YouTube since the last sync; local-only likes stay.
-            val removedRemotely = seen(RemoteSeenLikedSongsKey) - remoteIds
-            database.likedSongsByNameAsc().first()
-                .filter { it.id in removedRemotely }
-                .forEach { database.update(it.song.localToggleLike()) }
-            remember(RemoteSeenLikedSongsKey, remoteIds)
-
-            songs.forEach { song ->
-                val dbSong = database.song(song.id).firstOrNull()
-                database.transaction {
-                    when (dbSong) {
-                        null -> insert(song.toMediaMetadata(), SongEntity::localToggleLike)
-                        else -> if (!dbSong.song.liked) update(dbSong.song.localToggleLike())
-                    }
+            val preferences = context.dataStore.data.first()
+            val previouslySeen = preferences[RemoteSeenLikedSongsKey].orEmpty().lines().toSet()
+            val removedRemoteOnly = (previouslySeen - remoteIds)
+                .intersect(preferences[YouTubeImportedOnlyLikedIdsKey].orEmpty()) - preferences[SMusicLikedIdsKey].orEmpty()
+            val newRemoteOnly = mutableSetOf<String>()
+            database.withTransaction {
+                val liked = database.likedSongsByRowIdAsc().first().associateBy { it.id }
+                removedRemoteOnly.forEach { id -> liked[id]?.let { database.update(it.song.localToggleLike()) } }
+                songs.forEach { song ->
+                    if (liked.containsKey(song.id)) return@forEach
+                    val stored = database.song(song.id).firstOrNull()
+                    if (stored == null) database.insert(song.toMediaMetadata(), SongEntity::localToggleLike)
+                    else database.update(stored.song.localToggleLike())
+                    newRemoteOnly += song.id
                 }
+            }
+            context.dataStore.edit {
+                it[RemoteSeenLikedSongsKey] = remoteIds.joinToString("\n")
+                it[YouTubeImportedOnlyLikedIdsKey] =
+                    ((it[YouTubeImportedOnlyLikedIdsKey].orEmpty() - removedRemoteOnly) + newRemoteOnly) -
+                        it[SMusicLikedIdsKey].orEmpty()
             }
         }
     }

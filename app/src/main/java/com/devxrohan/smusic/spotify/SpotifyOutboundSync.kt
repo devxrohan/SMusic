@@ -5,6 +5,7 @@ import androidx.datastore.preferences.core.Preferences
 import androidx.datastore.preferences.core.edit
 import com.devxrohan.smusic.constants.SpotifyWriteBackKey
 import com.devxrohan.smusic.db.MusicDatabase
+import com.devxrohan.smusic.db.entities.Playlist
 import com.devxrohan.smusic.utils.dataStore
 import dagger.hilt.android.qualifiers.ApplicationContext
 import kotlinx.coroutines.CancellationException
@@ -50,6 +51,19 @@ class SpotifyOutboundSync @Inject constructor(
         uploadLikes(missing)
         uploadSavedItems()
         uploadPlaylists(missing)
+        Report(missing.size)
+    }
+
+    internal suspend fun exportSharedPlaylist(localId: String): Report? = mutex.withLock {
+        if (!allowed()) return@withLock null
+        val playlist = database.playlist(localId).first()
+            ?.takeIf { it.playlist.isEditable && !it.id.startsWith("SP:") } ?: return@withLock null
+        ensureAccountIdentity()
+        val copies = read(
+            context.dataStore.data.first()[SpotifyExportedPlaylistsKey], emptyMap<String, PlaylistCopy>(),
+        ).toMutableMap()
+        val missing = mutableSetOf<String>()
+        uploadPlaylist(playlist, copies, missing)
         Report(missing.size)
     }
 
@@ -183,23 +197,30 @@ class SpotifyOutboundSync @Inject constructor(
             copies.remove(id); save(SpotifyExportedPlaylistsKey, copies.toMap())
         }
         local.forEach { playlist ->
-            val songs = database.playlistSongs(playlist.id).first()
-            val matches = songs.mapNotNull { item ->
-                tracks.resolve(item.song)?.let { item.song.id to it } ?: run { missing += item.song.id; null }
-            }.toMap()
-            val uris = SpotifyExportPolicy.playlistUris(songs.map { it.song.id }, matches) ?: return@forEach
-            val fingerprint = fingerprint(playlist.title, uris)
-            var copy = copies[playlist.id]
-            if (copy?.fingerprint == fingerprint) return@forEach
-            if (copy == null) {
-                copy = PlaylistCopy(remote { Spotify.createPrivatePlaylist(playlist.title) })
-                copies[playlist.id] = copy; save(SpotifyExportedPlaylistsKey, copies.toMap())
-            }
-            val readyCopy = requireNotNull(copy)
-            remote { Spotify.updateOwnedPlaylist(readyCopy.remoteId, playlist.title, uris) }
-            copies[playlist.id] = readyCopy.copy(fingerprint = fingerprint)
+            uploadPlaylist(playlist, copies, missing)
+        }
+    }
+
+    private suspend fun uploadPlaylist(
+        playlist: Playlist,
+        copies: MutableMap<String, PlaylistCopy>,
+        missing: MutableSet<String>,
+    ) {
+        val songs = database.playlistSongs(playlist.id).first()
+        val matches = songs.distinctBy { it.song.id }.mapNotNull { item ->
+            tracks.resolve(item.song)?.let { item.song.id to it } ?: run { missing += item.song.id; null }
+        }.toMap()
+        val uris = SpotifyExportPolicy.playlistUris(songs.map { it.song.id }, matches) ?: return
+        val fingerprint = fingerprint(playlist.title, uris)
+        val existing = copies[playlist.id]
+        if (existing?.fingerprint == fingerprint) return
+        val copy = existing ?: PlaylistCopy(remote { Spotify.createPrivatePlaylist(playlist.title) }).also {
+            copies[playlist.id] = it
             save(SpotifyExportedPlaylistsKey, copies.toMap())
         }
+        remote { Spotify.updateOwnedPlaylist(copy.remoteId, playlist.title, uris) }
+        copies[playlist.id] = copy.copy(fingerprint = fingerprint)
+        save(SpotifyExportedPlaylistsKey, copies.toMap())
     }
 
     companion object {

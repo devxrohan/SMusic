@@ -12,6 +12,7 @@ interface SpotifyLibraryEntryPoint {
     fun bridge(): SpotifyLibraryBridge
     fun webSession(): SpotifyWebSession
     fun playlistEdits(): SpotifyPlaylistEdits
+    fun outboundSync(): SpotifyOutboundSync
     fun likeDispatcher(): SpotifyLikeDispatcher
 }
 

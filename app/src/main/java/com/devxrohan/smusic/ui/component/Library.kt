@@ -158,6 +158,7 @@ fun LibraryAlbumGridItem(
         )
 )
 
+@OptIn(ExperimentalFoundationApi::class)
 @Composable
 fun LibraryPlaylistListItem(
     navController: NavController,
@@ -167,7 +168,38 @@ fun LibraryPlaylistListItem(
     modifier: Modifier = Modifier,
     showDragHandle: Boolean = false,
     dragHandleModifier: Modifier = Modifier,
+    extraMenuItems: androidx.compose.foundation.lazy.grid.LazyGridScope.() -> Unit = {},
 ) {
+    val openMenu: () -> Unit = {
+        menuState.show {
+            val browseId = playlist.playlist.browseId
+            if (playlist.playlist.isEditable || playlist.songCount != 0 || browseId == null) {
+                PlaylistMenu(
+                    playlist = playlist,
+                    coroutineScope = coroutineScope,
+                    onDismiss = menuState::dismiss,
+                    extraItems = extraMenuItems,
+                )
+            } else {
+                YouTubePlaylistMenu(
+                    playlist = PlaylistItem(
+                        id = browseId,
+                        title = playlist.playlist.name,
+                        author = null,
+                        songCountText = null,
+                        thumbnail = playlist.thumbnails.firstOrNull().orEmpty(),
+                        playEndpoint = WatchEndpoint(playlistId = browseId, params = playlist.playlist.playEndpointParams),
+                        shuffleEndpoint = WatchEndpoint(playlistId = browseId, params = playlist.playlist.shuffleEndpointParams),
+                        radioEndpoint = WatchEndpoint(playlistId = "RDAMPL$browseId"),
+                        isEditable = false,
+                    ),
+                    coroutineScope = coroutineScope,
+                    onDismiss = menuState::dismiss,
+                    extraItems = extraMenuItems,
+                )
+            }
+        }
+    }
     val trailing: @Composable RowScope.() -> Unit = {
         if (showDragHandle) {
             androidx.compose.material3.IconButton(
@@ -180,46 +212,7 @@ fun LibraryPlaylistListItem(
                 )
             }
         }
-        androidx.compose.material3.IconButton(
-            onClick = {
-                menuState.show {
-                    if (playlist.playlist.isEditable || playlist.songCount != 0) {
-                        PlaylistMenu(
-                            playlist = playlist,
-                            coroutineScope = coroutineScope,
-                            onDismiss = menuState::dismiss
-                        )
-                    } else {
-                        playlist.playlist.browseId?.let { browseId ->
-                            YouTubePlaylistMenu(
-                                playlist = PlaylistItem(
-                                    id = browseId,
-                                    title = playlist.playlist.name,
-                                    author = null,
-                                    songCountText = null,
-                                    thumbnail = playlist.thumbnails.getOrNull(0) ?: "",
-                                    playEndpoint = WatchEndpoint(
-                                        playlistId = browseId,
-                                        params = playlist.playlist.playEndpointParams
-                                    ),
-                                    shuffleEndpoint = WatchEndpoint(
-                                        playlistId = browseId,
-                                        params = playlist.playlist.shuffleEndpointParams
-                                    ),
-                                    radioEndpoint = WatchEndpoint(
-                                        playlistId = "RDAMPL$browseId",
-                                        params = playlist.playlist.radioEndpointParams
-                                    ),
-                                    isEditable = false
-                                ),
-                                coroutineScope = coroutineScope,
-                                onDismiss = menuState::dismiss
-                            )
-                        }
-                    }
-                }
-            }
-        ) {
+        androidx.compose.material3.IconButton(onClick = openMenu) {
             Icon(
                 painter = painterResource(R.drawable.more_vert),
                 contentDescription = null
@@ -240,7 +233,12 @@ fun LibraryPlaylistListItem(
         trailingContent = trailing,
         modifier = modifier
             .fillMaxWidth()
-            .clickable(onClick = openPlaylist),
+            .combinedClickable(
+                interactionSource = null,
+                indication = null,
+                onClick = openPlaylist,
+                onLongClick = openMenu,
+            ),
     )
 }
 

@@ -994,25 +994,48 @@ fun ArtistScreen(
             }
             IconButton(
                 onClick = {
-                    android.widget.Toast.makeText(context, R.string.coming_soon, android.widget.Toast.LENGTH_SHORT).show()
+                    val pageArtist = artistPage?.artist
+                    val savedArtist = libraryArtist?.artist
+                    val id = pageArtist?.id ?: savedArtist?.id ?: return@IconButton
+                    val title = pageArtist?.title ?: savedArtist?.name ?: return@IconButton
+                    val item = com.devxrohan.smusic.share.nearby.NearbyItem.artist(
+                        id, title, pageArtist?.thumbnail ?: savedArtist?.thumbnailUrl,
+                    )
+                    coroutineScope.launch {
+                        try {
+                            val link = com.devxrohan.smusic.share.nearby.SMusicShareLink.createShare(context, item)
+                            val clipboard = context.getSystemService(android.content.ClipboardManager::class.java)
+                            clipboard?.setPrimaryClip(android.content.ClipData.newPlainText(title, link.toString()))
+                        } catch (cancelled: kotlinx.coroutines.CancellationException) {
+                            throw cancelled
+                        } catch (_: Exception) {
+                            Toast.makeText(context, "Could not create a verified artist link.", Toast.LENGTH_SHORT).show()
+                        }
+                    }
                 },
                 onLongClick = {},
             ) {
                 Icon(
                     painterResource(R.drawable.link),
-                    contentDescription = null,
+                    contentDescription = "Copy artist link",
                 )
             }
 
             IconButton(
                 onClick = {
-                    android.widget.Toast.makeText(context, R.string.coming_soon, android.widget.Toast.LENGTH_SHORT).show()
+                    val pageArtist = artistPage?.artist
+                    val savedArtist = libraryArtist?.artist
+                    val id = pageArtist?.id ?: savedArtist?.id ?: return@IconButton
+                    val title = pageArtist?.title ?: savedArtist?.name ?: return@IconButton
+                    com.devxrohan.smusic.share.nearby.NearbyShare.send(
+                        context, com.devxrohan.smusic.share.nearby.NearbyItem.artist(id, title, pageArtist?.thumbnail ?: savedArtist?.thumbnailUrl),
+                    )
                 },
                 onLongClick = {},
             ) {
                 Icon(
                     painter = painterResource(R.drawable.share),
-                    contentDescription = null
+                    contentDescription = stringResource(R.string.share)
                 )
             }
         },

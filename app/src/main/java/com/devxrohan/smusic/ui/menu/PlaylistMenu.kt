@@ -2,6 +2,9 @@
 
 package com.devxrohan.smusic.ui.menu
 
+import com.devxrohan.smusic.share.nearby.NearbyItem
+import com.devxrohan.smusic.share.nearby.NearbyShare
+
 import com.devxrohan.smusic.utils.writeBackWithRetry
 import android.content.Intent
 import androidx.compose.foundation.layout.PaddingValues
@@ -70,6 +73,7 @@ fun PlaylistMenu(
     autoPlaylist: Boolean? = false,
     downloadPlaylist: Boolean? = false,
     songList: List<Song>? = emptyList(),
+    extraItems: androidx.compose.foundation.lazy.grid.LazyGridScope.() -> Unit = {},
 ) {
     val spotifyRemoval = com.devxrohan.smusic.spotify.rememberSpotifyRemoval("playlist", playlist.id, playlist.title, onDismiss)
     val context = LocalContext.current
@@ -400,6 +404,7 @@ fun PlaylistMenu(
         if (songs.isNotEmpty()) {
                     }
 
+        extraItems()
         if (autoPlaylist != true) {
             GridMenuItem(
                 icon = R.drawable.delete,
@@ -409,14 +414,22 @@ fun PlaylistMenu(
             }
         }
 
-        playlist.playlist.shareLink?.let { shareLink ->
+        if (playlist.playlist.browseId != null || songs.isNotEmpty()) {
             GridMenuItem(
                 icon = R.drawable.share,
                 title = R.string.share
             ) {
-            onDismiss()
-            android.widget.Toast.makeText(context, R.string.coming_soon, android.widget.Toast.LENGTH_SHORT).show()
-        }
+                val tracks = songs.map { it.toMediaMetadata() }
+                val item = NearbyItem.playlist(
+                    playlist.playlist.browseId.takeIf { songs.isEmpty() },
+                    playlist.title,
+                    tracks,
+                    playlist.thumbnails.firstOrNull(),
+                    countLabel = playlist.songCount.takeIf { songs.isEmpty() && it > 0 }?.let { if (it == 1) "1 song" else "$it songs" },
+                )
+                onDismiss()
+                NearbyShare.send(context, item, playlistTracks = tracks)
+            }
         }
         GridMenuItem(icon = { com.devxrohan.smusic.ui.component.SpeedDialPinIcon(speedDialPin.pinned, speedDialPin.error != null) },
             title = R.string.speed_dial, enabled = !speedDialPin.busy, subtitle = speedDialPin.error,

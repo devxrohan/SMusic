@@ -46,6 +46,10 @@ import com.devxrohan.smusic.LocalPlayerAwareWindowInsets
 import com.devxrohan.smusic.LocalPlayerConnection
 import com.devxrohan.smusic.R
 import com.devxrohan.smusic.models.LocalSong
+import com.devxrohan.smusic.extensions.metadata
+import com.devxrohan.smusic.playback.queues.ListQueue
+import com.devxrohan.smusic.share.nearby.NearbyItem
+import com.devxrohan.smusic.share.nearby.NearbyShare
 import com.devxrohan.smusic.viewmodels.GroupKind
 import com.devxrohan.smusic.viewmodels.LocalGroup
 import com.devxrohan.smusic.viewmodels.LocalSongsViewModel
@@ -130,20 +134,18 @@ fun LocalSongsScreen(
         val pc = playerConnection ?: return
         if (list.isEmpty()) return
         val ordered = if (shuffle) list.shuffled() else list
-        pc.player.setMediaItems(ordered.map { it.toMediaItem() }, if (shuffle) 0 else startIndex, 0L)
-        pc.player.prepare()
-        pc.player.play()
+        pc.playQueue(ListQueue(title = currentGroup?.title ?: "Local music", items = ordered.map { it.toMediaItem() },
+            startIndex = if (shuffle) 0 else startIndex))
     }
 
     fun playNext(song: LocalSong) {
         val pc = playerConnection ?: return
-        if (pc.player.mediaItemCount == 0) playList(listOf(song)) else
-            pc.player.addMediaItem(pc.player.currentMediaItemIndex + 1, song.toMediaItem())
+        pc.playNext(song.toMediaItem())
     }
 
     fun addToQueue(song: LocalSong) {
         val pc = playerConnection ?: return
-        if (pc.player.mediaItemCount == 0) playList(listOf(song)) else pc.player.addMediaItem(song.toMediaItem())
+        if (pc.player.mediaItemCount == 0) playList(listOf(song)) else pc.addToQueue(song.toMediaItem())
     }
 
     Column(
@@ -309,6 +311,10 @@ fun LocalSongsScreen(
                                 onClick = { playList(visibleSongs, startIndex = index) },
                                 onPlayNext = { playNext(song) },
                                 onAddToQueue = { addToQueue(song) },
+                                onShuffle = { playList(listOf(song) + visibleSongs.filter { it.id != song.id }.shuffled()) },
+                                onShare = {
+                                    song.toMediaItem().metadata?.let { NearbyShare.send(context, NearbyItem.song(it), song.uri.toString()) }
+                                },
                             )
                         }
                     }
@@ -472,6 +478,8 @@ private fun LocalSongItem(
     onClick: () -> Unit,
     onPlayNext: () -> Unit,
     onAddToQueue: () -> Unit,
+    onShuffle: () -> Unit,
+    onShare: () -> Unit,
 ) {
     val colors = MaterialTheme.colorScheme
     var menuOpen by remember { mutableStateOf(false) }
@@ -535,8 +543,26 @@ private fun LocalSongItem(
             }
             if (menuOpen) {
                 DropdownMenu(expanded = true, onDismissRequest = { menuOpen = false }) {
-                    DropdownMenuItem(text = { Text(stringResource(R.string.play_next)) }, onClick = { onPlayNext(); menuOpen = false })
-                    DropdownMenuItem(text = { Text(stringResource(R.string.add_to_queue)) }, onClick = { onAddToQueue(); menuOpen = false })
+                    DropdownMenuItem(
+                        text = { Text(stringResource(R.string.play_next)) },
+                        leadingIcon = { Icon(painterResource(R.drawable.playlist_play), null) },
+                        onClick = { menuOpen = false; onPlayNext() },
+                    )
+                    DropdownMenuItem(
+                        text = { Text(stringResource(R.string.add_to_queue)) },
+                        leadingIcon = { Icon(painterResource(R.drawable.queue_music), null) },
+                        onClick = { menuOpen = false; onAddToQueue() },
+                    )
+                    DropdownMenuItem(
+                        text = { Text(stringResource(R.string.shuffle)) },
+                        leadingIcon = { Icon(painterResource(R.drawable.shuffle), null) },
+                        onClick = { menuOpen = false; onShuffle() },
+                    )
+                    DropdownMenuItem(
+                        text = { Text("Share nearby") },
+                        leadingIcon = { Icon(painterResource(R.drawable.share), null) },
+                        onClick = { menuOpen = false; onShare() },
+                    )
                 }
             }
         }

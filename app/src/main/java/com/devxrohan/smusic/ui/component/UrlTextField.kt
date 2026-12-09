@@ -14,6 +14,15 @@ import androidx.compose.ui.text.input.KeyboardType
 import com.devxrohan.smusic.R
 
 @Composable
+internal fun formTextFieldColors() = OutlinedTextFieldDefaults.colors(
+    focusedContainerColor = MaterialTheme.colorScheme.surfaceContainerHigh,
+    unfocusedContainerColor = MaterialTheme.colorScheme.surfaceContainerHigh,
+    disabledContainerColor = MaterialTheme.colorScheme.surfaceContainerHigh,
+    errorContainerColor = MaterialTheme.colorScheme.surfaceContainerHigh,
+    unfocusedBorderColor = MaterialTheme.colorScheme.outlineVariant,
+)
+
+@Composable
 internal fun UrlTextField(
     value: String,
     onValueChange: (String) -> Unit,
@@ -24,7 +33,6 @@ internal fun UrlTextField(
     enabled: Boolean = true,
     isError: Boolean = false,
 ) {
-    val colors = MaterialTheme.colorScheme
     OutlinedTextField(
         value = value,
         onValueChange = onValueChange,
@@ -33,11 +41,7 @@ internal fun UrlTextField(
         supportingText = supportingText,
         leadingIcon = { Icon(painterResource(R.drawable.link), contentDescription = null) },
         shape = MaterialTheme.shapes.large,
-        colors = OutlinedTextFieldDefaults.colors(
-            focusedContainerColor = colors.surfaceContainerHigh,
-            unfocusedContainerColor = colors.surfaceContainerHigh,
-            unfocusedBorderColor = colors.outlineVariant,
-        ),
+        colors = formTextFieldColors(),
         keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Uri),
         enabled = enabled,
         isError = isError,

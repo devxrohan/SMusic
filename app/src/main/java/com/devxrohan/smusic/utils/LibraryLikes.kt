@@ -11,6 +11,8 @@ internal suspend fun recordSMusicLikes(context: Context, ids: Set<String>, liked
     context.dataStore.edit { preferences ->
         val previous = preferences[SMusicLikedIdsKey].orEmpty()
         preferences[SMusicLikedIdsKey] = if (liked) previous + ids else previous - ids
+        val importedOnly = preferences[YouTubeImportedOnlyLikedIdsKey].orEmpty()
+        if (importedOnly.any { it in ids }) preferences[YouTubeImportedOnlyLikedIdsKey] = importedOnly - ids
         if (preferences[com.devxrohan.smusic.constants.SpotifyWriteBackKey] == true) {
             val pending = runCatching { Json.decodeFromString<Map<String, Boolean>>(preferences[com.devxrohan.smusic.spotify.SpotifyPendingLikesKey].orEmpty()) }.getOrDefault(emptyMap()).toMutableMap()
             ids.forEach { pending[it] = liked }

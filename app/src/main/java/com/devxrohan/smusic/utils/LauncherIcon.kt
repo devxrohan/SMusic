@@ -19,12 +19,12 @@ internal enum class LauncherIcon(
     @StyleRes val legacySplashTheme: Int,
 ) {
     Original("original", R.string.launcher_icon_original, R.drawable.smusic_logo, R.style.Theme_SMusic_Splash),
-    RoseGlass("rose_glass", R.string.launcher_icon_rose_glass, R.drawable.launcher_rose_glass, R.style.Theme_SMusic_Splash_RoseGlass),
-    FrostGlass("frost_glass", R.string.launcher_icon_frost_glass, R.drawable.launcher_frost_glass, R.style.Theme_SMusic_Splash_FrostGlass),
-    ObsidianGlass("obsidian_glass", R.string.launcher_icon_obsidian_glass, R.drawable.launcher_obsidian_glass, R.style.Theme_SMusic_Splash_ObsidianGlass),
-    CyanNeon("cyan_neon", R.string.launcher_icon_cyan_neon, R.drawable.launcher_cyan_neon, R.style.Theme_SMusic_Splash_CyanNeon),
-    Ultraviolet("ultraviolet", R.string.launcher_icon_ultraviolet, R.drawable.launcher_ultraviolet, R.style.Theme_SMusic_Splash_Ultraviolet),
-    StudioSilver("studio_silver", R.string.launcher_icon_studio_silver, R.drawable.launcher_studio_silver, R.style.Theme_SMusic_Splash_StudioSilver);
+    RoseGlass("rose_glass", R.string.launcher_icon_rose_glass, R.mipmap.launcher_rose_glass_artwork, R.style.Theme_SMusic_Splash_RoseGlass),
+    FrostGlass("frost_glass", R.string.launcher_icon_frost_glass, R.mipmap.launcher_frost_glass_artwork, R.style.Theme_SMusic_Splash_FrostGlass),
+    ObsidianGlass("obsidian_glass", R.string.launcher_icon_obsidian_glass, R.mipmap.launcher_obsidian_glass_artwork, R.style.Theme_SMusic_Splash_ObsidianGlass),
+    CyanNeon("cyan_neon", R.string.launcher_icon_cyan_neon, R.mipmap.launcher_cyan_neon_artwork, R.style.Theme_SMusic_Splash_CyanNeon),
+    Ultraviolet("ultraviolet", R.string.launcher_icon_ultraviolet, R.mipmap.launcher_ultraviolet_artwork, R.style.Theme_SMusic_Splash_Ultraviolet),
+    StudioSilver("studio_silver", R.string.launcher_icon_studio_silver, R.mipmap.launcher_studio_silver_artwork, R.style.Theme_SMusic_Splash_StudioSilver);
 
     private fun component(context: Context): ComponentName = component(context, suffix)
 

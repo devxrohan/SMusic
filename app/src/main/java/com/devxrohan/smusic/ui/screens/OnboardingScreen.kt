@@ -68,6 +68,7 @@ import androidx.compose.material3.AlertDialog
 import androidx.compose.material3.Icon
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.OutlinedTextField
+import com.devxrohan.smusic.ui.component.formTextFieldColors
 import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
@@ -512,7 +513,7 @@ private fun GuestProfileSetupScreen(onBack: () -> Unit, onFinished: () -> Unit) 
             Spacer(Modifier.height(28.dp))
             Text("What should we call you?", style = MaterialTheme.typography.headlineSmall, fontWeight = FontWeight.Bold, textAlign = TextAlign.Center, color = colors.onBackground)
             Text("Your profile stays on this device.", color = colors.onSurfaceVariant, style = MaterialTheme.typography.bodyMedium, modifier = Modifier.padding(top = 8.dp, bottom = 20.dp))
-            OutlinedTextField(value = nameInput, onValueChange = { nameInput = it.take(40) }, label = { Text("Your name") }, singleLine = true, modifier = Modifier.fillMaxWidth())
+            OutlinedTextField(shape = MaterialTheme.shapes.large, colors = formTextFieldColors(), value = nameInput, onValueChange = { nameInput = it.take(40) }, label = { Text("Your name") }, singleLine = true, modifier = Modifier.fillMaxWidth())
         }
         Spacer(Modifier.height(16.dp))
         Surface(Modifier.fillMaxWidth().heightIn(min = 54.dp).clip(RoundedCornerShape(18.dp)).clickable {

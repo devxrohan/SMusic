@@ -54,6 +54,7 @@ import com.devxrohan.smusic.constants.SYSTEM_DEFAULT
 import com.devxrohan.smusic.constants.TopSize
 import com.devxrohan.smusic.ui.component.EditTextPreference
 import com.devxrohan.smusic.ui.component.ListPreference
+import com.devxrohan.smusic.ui.component.PreferenceEntry
 import com.devxrohan.smusic.ui.component.SettingsGeneralCategory
 import com.devxrohan.smusic.ui.component.SettingsPage
 import com.devxrohan.smusic.ui.component.SliderPreference
@@ -126,6 +127,7 @@ fun ContentSettings(
         SettingsGeneralCategory(
             title = stringResource(R.string.general),
             items = listOf(
+
                 {SwitchPreference(
                     title = { Text(stringResource(R.string.ui_prioritize_jiosaavn_320_kbps)) },
                     description = stringResource(R.string.ui_try_a_matching_high_quality_jiosaavn),

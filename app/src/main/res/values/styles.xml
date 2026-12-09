@@ -16,21 +16,21 @@
         <item name="windowSplashScreenAnimatedIcon">@drawable/smusic_logo</item>
     </style>
     <style name="Theme.SMusic.Splash.RoseGlass" parent="Theme.SMusic.Splash.Base">
-        <item name="windowSplashScreenAnimatedIcon">@drawable/launcher_rose_glass</item>
+        <item name="windowSplashScreenAnimatedIcon">@mipmap/launcher_rose_glass_artwork</item>
     </style>
     <style name="Theme.SMusic.Splash.FrostGlass" parent="Theme.SMusic.Splash.Base">
-        <item name="windowSplashScreenAnimatedIcon">@drawable/launcher_frost_glass</item>
+        <item name="windowSplashScreenAnimatedIcon">@mipmap/launcher_frost_glass_artwork</item>
     </style>
     <style name="Theme.SMusic.Splash.ObsidianGlass" parent="Theme.SMusic.Splash.Base">
-        <item name="windowSplashScreenAnimatedIcon">@drawable/launcher_obsidian_glass</item>
+        <item name="windowSplashScreenAnimatedIcon">@mipmap/launcher_obsidian_glass_artwork</item>
     </style>
     <style name="Theme.SMusic.Splash.CyanNeon" parent="Theme.SMusic.Splash.Base">
-        <item name="windowSplashScreenAnimatedIcon">@drawable/launcher_cyan_neon</item>
+        <item name="windowSplashScreenAnimatedIcon">@mipmap/launcher_cyan_neon_artwork</item>
     </style>
     <style name="Theme.SMusic.Splash.Ultraviolet" parent="Theme.SMusic.Splash.Base">
-        <item name="windowSplashScreenAnimatedIcon">@drawable/launcher_ultraviolet</item>
+        <item name="windowSplashScreenAnimatedIcon">@mipmap/launcher_ultraviolet_artwork</item>
     </style>
     <style name="Theme.SMusic.Splash.StudioSilver" parent="Theme.SMusic.Splash.Base">
-        <item name="windowSplashScreenAnimatedIcon">@drawable/launcher_studio_silver</item>
+        <item name="windowSplashScreenAnimatedIcon">@mipmap/launcher_studio_silver_artwork</item>
     </style>
 </resources>

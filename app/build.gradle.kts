@@ -1,5 +1,6 @@
 @file:Suppress("UnstableApiUsage")
 
+import java.io.File
 import java.util.Properties
 
 plugins {
@@ -27,7 +28,10 @@ val discordApplicationId = localProperties.getProperty("discord.application.id")
 val updateManifestUrl = localProperties.getProperty("update.manifest.url") ?: ""
 val githubRepo = localProperties.getProperty("github.repo") ?: "devxrohan/SMusic"
 
-val keystorePropertiesFile = rootProject.file("keystore.properties")
+val keystorePropertiesFile = rootProject.file(
+    providers.gradleProperty("smusicSigningProperties").orNull ?: "keystore.properties",
+)
+val unminifiedRelease = providers.gradleProperty("smusicUnminifiedRelease").orNull == "true"
 val keystoreProperties = Properties().apply {
     if (keystorePropertiesFile.exists()) {
         keystorePropertiesFile.inputStream().use { load(it) }
@@ -46,8 +50,8 @@ android {
         applicationId = "com.devxrohan.smusic"
         minSdk = 24
         targetSdk = 35
-        versionCode = providers.gradleProperty("smusicTestVersionCode").orNull?.toInt() ?: 9
-        versionName = providers.gradleProperty("smusicTestVersionName").orNull ?: "2.3.0"
+        versionCode = providers.gradleProperty("smusicTestVersionCode").orNull?.toInt() ?: 10
+        versionName = providers.gradleProperty("smusicTestVersionName").orNull ?: "2.4.0-beta.1"
         testInstrumentationRunner = "androidx.test.runner.AndroidJUnitRunner"
         buildConfigField("String", "GOOGLE_API_KEY", googleApiKey.asBuildConfigString())
         buildConfigField("String", "STATS_API_KEY", statsApiKey.asBuildConfigString())
@@ -72,7 +76,9 @@ android {
         }
         if (keystorePropertiesFile.exists()) {
             create("release") {
-                storeFile = file(keystoreProperties.getProperty("storeFile"))
+                val configuredStore = File(keystoreProperties.getProperty("storeFile"))
+                storeFile = if (configuredStore.isAbsolute) configuredStore else
+                    keystorePropertiesFile.parentFile.resolve("app").resolve(configuredStore.path)
                 storePassword = keystoreProperties.getProperty("storePassword")
                 keyAlias = keystoreProperties.getProperty("keyAlias")
                 keyPassword = keystoreProperties.getProperty("keyPassword")
@@ -82,8 +88,8 @@ android {
 
     buildTypes {
         release {
-            isMinifyEnabled = true
-            isShrinkResources = true
+            isMinifyEnabled = !unminifiedRelease
+            isShrinkResources = !unminifiedRelease
             isCrunchPngs = true
             proguardFiles(
                 getDefaultProguardFile("proguard-android-optimize.txt"),
@@ -198,6 +204,7 @@ dependencies {
     implementation(libs.shimmer)
 
     implementation(libs.media3)
+    implementation("androidx.media3:media3-exoplayer-hls:${libs.versions.media3.get()}")
     implementation(libs.media3.session)
     implementation(libs.media3.okhttp)
     implementation("androidx.media3:media3-ui:1.8.0")
@@ -231,6 +238,7 @@ dependencies {
     implementation("androidx.credentials:credentials-play-services-auth:1.3.0-rc01")
     implementation("com.google.android.libraries.identity.googleid:googleid:1.1.1")
     implementation("com.google.android.gms:play-services-auth:21.0.0")
+    implementation("com.google.android.gms:play-services-nearby:19.5.1")
 
     implementation(projects.innertube)
     implementation(projects.kugou)

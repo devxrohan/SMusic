@@ -19,6 +19,7 @@ import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.OutlinedTextField
+import com.devxrohan.smusic.ui.component.formTextFieldColors
 import androidx.compose.material3.RadioButton
 import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
@@ -223,9 +224,11 @@ fun AiSettings(
                     )
                     Spacer(Modifier.height(12.dp))
                     OutlinedTextField(
+                        shape = MaterialTheme.shapes.large,
+                        colors = formTextFieldColors(),
                         value = keyInput,
                         onValueChange = { keyInput = it },
-                        shape = RoundedCornerShape(18.dp),
+
                         label = { Text(stringResource(R.string.ui_api_key)) },
                         singleLine = true,
                         visualTransformation = if (isPasswordVisible) VisualTransformation.None else PasswordVisualTransformation(),
@@ -285,6 +288,8 @@ fun AiSettings(
                     )
                     Spacer(Modifier.height(12.dp))
                     OutlinedTextField(
+                        shape = MaterialTheme.shapes.large,
+                        colors = formTextFieldColors(),
                         value = customModelInput,
                         onValueChange = { customModelInput = it },
                         label = { Text(stringResource(R.string.ui_model_id)) },

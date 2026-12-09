@@ -26,15 +26,21 @@
     <string name="launcher_icon_active">Current icon</string>
     <string name="launcher_icon_apply_error">Could not change the launcher icon.</string>
     <string name="launcher_icon_rose_glass">Rose Glass</string>
+    <item type="mipmap" name="launcher_rose_glass">@mipmap/launcher_rose_glass_artwork</item>
     <color name="launcher_rose_glass_background">#58194A</color>
     <string name="launcher_icon_frost_glass">Frost Glass</string>
+    <item type="mipmap" name="launcher_frost_glass">@mipmap/launcher_frost_glass_artwork</item>
     <color name="launcher_frost_glass_background">#5D7FAE</color>
     <string name="launcher_icon_obsidian_glass">Obsidian Glass</string>
+    <item type="mipmap" name="launcher_obsidian_glass">@mipmap/launcher_obsidian_glass_artwork</item>
     <color name="launcher_obsidian_glass_background">#0C0B15</color>
     <string name="launcher_icon_cyan_neon">Cyan Neon</string>
+    <item type="mipmap" name="launcher_cyan_neon">@mipmap/launcher_cyan_neon_artwork</item>
     <color name="launcher_cyan_neon_background">#030910</color>
     <string name="launcher_icon_ultraviolet">Ultraviolet</string>
+    <item type="mipmap" name="launcher_ultraviolet">@mipmap/launcher_ultraviolet_artwork</item>
     <color name="launcher_ultraviolet_background">#0B0820</color>
     <string name="launcher_icon_studio_silver">Studio Silver</string>
+    <item type="mipmap" name="launcher_studio_silver">@mipmap/launcher_studio_silver_artwork</item>
     <color name="launcher_studio_silver_background">#828C9B</color>
 </resources>

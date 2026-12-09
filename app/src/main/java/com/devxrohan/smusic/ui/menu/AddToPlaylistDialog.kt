@@ -1,5 +1,6 @@
 package com.devxrohan.smusic.ui.menu
 
+import android.widget.Toast
 import com.devxrohan.smusic.utils.writeBackWithRetry
 import androidx.compose.foundation.Image
 import androidx.compose.foundation.clickable
@@ -36,7 +37,9 @@ import com.devxrohan.smusic.ui.component.ListItem
 import com.devxrohan.smusic.ui.component.PlaylistListItem
 import com.devxrohan.smusic.utils.rememberPreference
 import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.launch
+import kotlinx.coroutines.withContext
 
 @Composable
 fun AddToPlaylistDialog(
@@ -72,6 +75,24 @@ fun AddToPlaylistDialog(
     var duplicates by remember {
         mutableStateOf(emptyList<String>())
     }
+    var adding by remember { mutableStateOf(false) }
+
+    fun runPlaylistAction(action: suspend () -> Unit) {
+        if (adding) return
+        adding = true
+        coroutineScope.launch {
+            try {
+                action()
+            } catch (cancelled: CancellationException) {
+                throw cancelled
+            } catch (error: android.database.SQLException) {
+                timber.log.Timber.w(error, "Could not add tracks to playlist")
+                Toast.makeText(context, R.string.error_unknown, Toast.LENGTH_SHORT).show()
+            } finally {
+                adding = false
+            }
+        }
+    }
 
     LaunchedEffect(Unit) {
         database.editablePlaylistsByCreateDateAsc().collect {
@@ -103,25 +124,26 @@ fun AddToPlaylistDialog(
             items(playlists) { playlist ->
                 PlaylistListItem(
                     playlist = playlist,
-                    modifier = Modifier.clickable {
-                        selectedPlaylist = playlist
-                        coroutineScope.launch(Dispatchers.IO) {
-                            if (songIds == null) {
-                                songIds = onGetSong(playlist)
+                    modifier = Modifier.clickable(enabled = !adding) {
+                        runPlaylistAction {
+                            val (additions, existing) = withContext(Dispatchers.IO) {
+                                val ids = onGetSong(playlist)
+                                ids to ids.chunked(500).flatMap { database.playlistDuplicates(playlist.id, it) }
                             }
-                            duplicates = database.playlistDuplicates(playlist.id, songIds!!)
+                            selectedPlaylist = playlist
+                            songIds = additions
+                            duplicates = existing
                             if (duplicates.isNotEmpty()) {
                                 showDuplicateDialog = true
                             } else {
-                                database.addSongToPlaylist(playlist, songIds!!)
-                                com.devxrohan.smusic.spotify.spotifyServices(context).playlistEdits().enqueue(playlist.id, songIds!!)
-                                onDismiss()
-
-                                playlist.playlist.browseId?.let { plist ->
-                                    songIds?.forEach {
-                                        writeBackWithRetry { YouTube.addToPlaylist(plist, it) }
+                                withContext(Dispatchers.IO) {
+                                    database.addSongToPlaylist(playlist, additions)
+                                    com.devxrohan.smusic.spotify.spotifyServices(context).playlistEdits().enqueue(playlist.id, additions)
+                                    playlist.playlist.browseId?.let { plist ->
+                                        additions.forEach { writeBackWithRetry { YouTube.addToPlaylist(plist, it) } }
                                     }
                                 }
+                                onDismiss()
                             }
                         }
                     }
@@ -144,12 +166,15 @@ fun AddToPlaylistDialog(
             title = { Text(stringResource(R.string.duplicates)) },
             buttons = {
                 TextButton(
+                    enabled = !adding,
                     onClick = {
-                        val target = selectedPlaylist!!
-                        val additions = songIds!!
-                        coroutineScope.launch(Dispatchers.IO) {
-                            database.addSongToPlaylist(target, additions)
-                            com.devxrohan.smusic.spotify.spotifyServices(context).playlistEdits().enqueue(target.id, additions)
+                        val target = selectedPlaylist ?: return@TextButton
+                        val additions = songIds ?: return@TextButton
+                        runPlaylistAction {
+                            withContext(Dispatchers.IO) {
+                                database.addSongToPlaylist(target, additions)
+                                com.devxrohan.smusic.spotify.spotifyServices(context).playlistEdits().enqueue(target.id, additions)
+                            }
                             showDuplicateDialog = false
                             onDismiss()
                         }

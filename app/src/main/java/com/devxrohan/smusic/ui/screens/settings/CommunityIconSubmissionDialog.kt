@@ -15,6 +15,7 @@ import androidx.compose.foundation.verticalScroll
 import androidx.compose.material3.AlertDialog
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.OutlinedTextField
+import com.devxrohan.smusic.ui.component.formTextFieldColors
 import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
 import androidx.compose.runtime.*
@@ -78,6 +79,8 @@ internal fun CommunityIconSubmissionDialog(onDismiss: () -> Unit) {
             ) {
                 Text(stringResource(R.string.launcher_submit_help))
                 OutlinedTextField(
+                    shape = MaterialTheme.shapes.large,
+                    colors = formTextFieldColors(),
                     value = title,
                     onValueChange = { title = it.take(80) },
                     label = { Text(stringResource(R.string.launcher_submit_name)) },
@@ -85,6 +88,8 @@ internal fun CommunityIconSubmissionDialog(onDismiss: () -> Unit) {
                     singleLine = true,
                 )
                 OutlinedTextField(
+                    shape = MaterialTheme.shapes.large,
+                    colors = formTextFieldColors(),
                     value = username,
                     onValueChange = { username = it.take(40) },
                     label = { Text(stringResource(R.string.launcher_submit_username)) },

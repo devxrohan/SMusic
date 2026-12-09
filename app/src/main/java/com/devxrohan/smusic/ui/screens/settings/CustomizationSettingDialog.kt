@@ -2,6 +2,8 @@
 
 package com.devxrohan.smusic.ui.screens.settings
 
+import com.devxrohan.smusic.ui.component.formTextFieldColors
+
 import com.devxrohan.smusic.ui.component.DottedSlider as Slider
 
 import androidx.compose.foundation.layout.*
@@ -42,6 +44,8 @@ internal fun CustomizationSettingDialog(setting: CustomizationSetting, current: 
             when (setting.kind) {
                 SettingKind.NUMBER -> {
                     OutlinedTextField(
+                        shape = MaterialTheme.shapes.large,
+                        colors = formTextFieldColors(),
                         value = numberText,
                         onValueChange = { numberText = it; it.toFloatOrNull()?.takeIf { v -> v.isFinite() && v in setting.range!! }?.let { number = it } },
                         label = { Text("Value") },

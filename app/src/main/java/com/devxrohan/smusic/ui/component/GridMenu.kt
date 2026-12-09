@@ -13,6 +13,7 @@ import androidx.compose.foundation.layout.PaddingValues
 import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
+import androidx.compose.foundation.layout.heightIn
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.lazy.grid.GridCells
@@ -48,7 +49,7 @@ val GridMenuItemHeight = 108.dp
 fun GridMenu(
     modifier: Modifier = Modifier,
     contentPadding: PaddingValues = PaddingValues(0.dp),
-    columns: GridCells = GridCells.Adaptive(minSize = 120.dp),
+    columns: GridCells = GridCells.Adaptive(minSize = (120 * LocalDensity.current.fontScale.coerceIn(1f, 1.6f)).dp),
     content: LazyGridScope.() -> Unit,
 ) {
     LazyVerticalGrid(
@@ -96,7 +97,7 @@ fun LazyGridScope.GridMenuItem(
             modifier = modifier
                 .pressFeedback(interaction, enabled)
                 .clip(RoundedCornerShape(16.dp))
-                .height(GridMenuItemHeight)
+                .heightIn(min = GridMenuItemHeight)
                 .clickable(
                     enabled = enabled,
                     interactionSource = interaction,
@@ -121,7 +122,7 @@ fun LazyGridScope.GridMenuItem(
                 style = MaterialTheme.typography.labelMedium,
                 fontWeight = FontWeight.Medium,
                 textAlign = TextAlign.Center,
-                maxLines = 1,
+                maxLines = 2,
                 modifier = Modifier.fillMaxWidth(),
             )
             if (!subtitle.isNullOrBlank()) {

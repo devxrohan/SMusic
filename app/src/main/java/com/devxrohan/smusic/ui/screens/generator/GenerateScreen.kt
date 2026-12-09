@@ -60,6 +60,7 @@ import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.OutlinedTextField
+import com.devxrohan.smusic.ui.component.formTextFieldColors
 import com.devxrohan.smusic.ui.component.DottedSlider as Slider
 import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
@@ -215,44 +216,52 @@ fun GenerateScreen(
                         when (state.selectedMode) {
                             GenerateMode.SMART_AI -> {
                                 OutlinedTextField(
+                                    shape = MaterialTheme.shapes.large,
+                                    colors = formTextFieldColors(),
                                     value = state.promptInput,
                                     onValueChange = viewModel::setPrompt,
                                     label = { Text(stringResource(R.string.ui_vibe_or_prompt_e_g_late)) },
                                     placeholder = { Text(stringResource(R.string.ui_describe_the_music_style_or_mood)) },
                                     singleLine = false,
                                     maxLines = 3,
-                                    shape = RoundedCornerShape(16.dp),
+
                                     modifier = Modifier.fillMaxWidth()
                                 )
                             }
                             GenerateMode.SONG_RADIO -> {
                                 Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
                                     OutlinedTextField(
+                                        shape = MaterialTheme.shapes.large,
+                                        colors = formTextFieldColors(),
                                         value = state.seedTrackName,
                                         onValueChange = { viewModel.setSeedTrack(it, state.seedArtistName) },
                                         label = { Text(stringResource(R.string.ui_seed_song_title)) },
                                         singleLine = true,
-                                        shape = RoundedCornerShape(16.dp),
+
                                         modifier = Modifier.fillMaxWidth()
                                     )
                                     OutlinedTextField(
+                                        shape = MaterialTheme.shapes.large,
+                                        colors = formTextFieldColors(),
                                         value = state.seedArtistName,
                                         onValueChange = { viewModel.setSeedTrack(state.seedTrackName, it) },
                                         label = { Text(stringResource(R.string.ui_artist_optional)) },
                                         singleLine = true,
-                                        shape = RoundedCornerShape(16.dp),
+
                                         modifier = Modifier.fillMaxWidth()
                                     )
                                 }
                             }
                             GenerateMode.SIMILAR_ARTISTS -> {
                                 OutlinedTextField(
+                                    shape = MaterialTheme.shapes.large,
+                                    colors = formTextFieldColors(),
                                     value = state.seedArtistQuery,
                                     onValueChange = viewModel::setSeedArtistQuery,
                                     label = { Text(stringResource(R.string.ui_artist_name)) },
                                     placeholder = { Text(stringResource(R.string.ui_e_g_arijit_singh_the_weeknd)) },
                                     singleLine = true,
-                                    shape = RoundedCornerShape(16.dp),
+
                                     modifier = Modifier.fillMaxWidth()
                                 )
                             }

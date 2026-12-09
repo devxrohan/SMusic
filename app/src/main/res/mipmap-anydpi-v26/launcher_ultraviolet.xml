@@ -1,5 +1,5 @@
 <adaptive-icon xmlns:android="http://schemas.android.com/apk/res/android">
     <background android:drawable="@color/launcher_ultraviolet_background" />
-    <foreground android:drawable="@drawable/launcher_ultraviolet" />
+    <foreground android:drawable="@mipmap/launcher_ultraviolet_artwork" />
     <monochrome android:drawable="@mipmap/ic_launcher_monochrome" />
 </adaptive-icon>

@@ -1,5 +1,5 @@
 <adaptive-icon xmlns:android="http://schemas.android.com/apk/res/android">
     <background android:drawable="@color/launcher_cyan_neon_background" />
-    <foreground android:drawable="@drawable/launcher_cyan_neon" />
+    <foreground android:drawable="@mipmap/launcher_cyan_neon_artwork" />
     <monochrome android:drawable="@mipmap/ic_launcher_monochrome" />
 </adaptive-icon>

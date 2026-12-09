@@ -63,6 +63,8 @@ fun NameSetupDialog(
                 )
 
                 OutlinedTextField(
+                    shape = MaterialTheme.shapes.large,
+                    colors = formTextFieldColors(),
                     value = nameInput,
                     onValueChange = {
                         if (it.text.length <= 9) {

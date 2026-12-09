@@ -1,5 +1,8 @@
 package com.devxrohan.smusic.ui.menu
 
+import com.devxrohan.smusic.share.nearby.NearbyItem
+import com.devxrohan.smusic.share.nearby.NearbyShare
+
 import android.content.Intent
 import androidx.compose.foundation.layout.PaddingValues
 import androidx.compose.foundation.layout.WindowInsets
@@ -150,7 +153,7 @@ fun ArtistMenu(
                 title = R.string.share,
             ) {
             onDismiss()
-            android.widget.Toast.makeText(context, R.string.coming_soon, android.widget.Toast.LENGTH_SHORT).show()
+            NearbyShare.send(context, NearbyItem.artist(artist.id, artist.artist.name, artist.artist.thumbnailUrl))
         }
         }
         GridMenuItem(icon = { com.devxrohan.smusic.ui.component.SpeedDialPinIcon(speedDialPin.pinned, speedDialPin.error != null) },

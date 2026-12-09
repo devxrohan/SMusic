@@ -19,12 +19,11 @@ import androidx.compose.material3.ExperimentalMaterial3Api
 import androidx.compose.material3.Icon
 import androidx.compose.material3.LocalContentColor
 import androidx.compose.material3.MaterialTheme
-import androidx.compose.material3.OutlinedTextFieldDefaults
+import androidx.compose.material3.OutlinedTextField
 import androidx.compose.material3.ProvideTextStyle
 import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
-import androidx.compose.material3.TextField
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.CompositionLocalProvider
 import androidx.compose.runtime.LaunchedEffect
@@ -302,14 +301,14 @@ fun TextFieldDialog(
                 label = urlLabel,
                 modifier = Modifier.weight(weight = 1f, fill = false).focusRequester(focusRequester),
             )
-        } else TextField(
+        } else OutlinedTextField(
             value = textFieldValue,
             onValueChange = onTextFieldValueChange,
             placeholder = placeholder,
             singleLine = singleLine,
             maxLines = maxLines,
-            colors =
-                OutlinedTextFieldDefaults.colors(),
+            shape = MaterialTheme.shapes.large,
+            colors = formTextFieldColors(),
             keyboardOptions = KeyboardOptions(imeAction = if (singleLine) ImeAction.Done else ImeAction.None),
             keyboardActions =
                 KeyboardActions(

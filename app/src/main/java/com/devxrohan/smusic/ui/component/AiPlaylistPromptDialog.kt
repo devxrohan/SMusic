@@ -49,6 +49,8 @@ fun AiPlaylistPromptDialog(onDismiss: () -> Unit) {
                 } else {
                     Text(stringResource(R.string.ui_describe_the_vibe_genre_activity_language))
                     OutlinedTextField(
+                        shape = MaterialTheme.shapes.large,
+                        colors = formTextFieldColors(),
                         value = prompt,
                         onValueChange = { prompt = it },
                         modifier = Modifier.fillMaxWidth(),

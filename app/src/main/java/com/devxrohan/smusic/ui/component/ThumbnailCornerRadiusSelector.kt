@@ -350,7 +350,8 @@ fun ThumbnailCornerRadiusModal(
                                     color = MaterialTheme.colorScheme.onSurfaceVariant
                                 )
                             },
-                            shape = MaterialTheme.shapes.small
+                            shape = MaterialTheme.shapes.large,
+                            colors = formTextFieldColors(),
                         )
                     }
 

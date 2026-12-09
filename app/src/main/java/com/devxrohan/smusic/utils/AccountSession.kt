@@ -12,6 +12,7 @@ import com.devxrohan.smusic.constants.AccountNameKey
 import com.devxrohan.smusic.constants.AccountPhotoUrlKey
 import com.devxrohan.smusic.constants.InnerTubeCookieKey
 import com.devxrohan.smusic.constants.DataSyncIdKey
+import com.devxrohan.smusic.constants.YouTubeDelegatedPageIdKey
 import com.devxrohan.smusic.constants.VisitorDataKey
 import com.devxrohan.smusic.db.MusicDatabase
 import com.devxrohan.smusic.db.entities.Event
@@ -29,6 +30,7 @@ import java.time.LocalDateTime
 
 /** Keys remembering which remote ids the last sync saw, so only things REMOVED on YouTube get removed locally. */
 internal val RemoteSeenLikedSongsKey = stringPreferencesKey("yt_seen_liked_songs")
+internal val YouTubeImportedOnlyLikedIdsKey = androidx.datastore.preferences.core.stringSetPreferencesKey("yt_imported_only_liked_song_ids")
 internal val RemoteSeenLibrarySongsKey = stringPreferencesKey("yt_seen_library_songs")
 internal val RemoteSeenLikedAlbumsKey = stringPreferencesKey("yt_seen_liked_albums")
 internal val RemoteSeenArtistsKey = stringPreferencesKey("yt_seen_artists")
@@ -44,7 +46,7 @@ suspend fun signOutYouTubeAccount(context: Context) {
     // getSuspend(InnerTubeCookieKey) could return the old cached cookie, re-authenticate YouTube,
     // and keep showing the account feed until the process was restarted.
     invalidateDataStoreCache(
-        InnerTubeCookieKey, VisitorDataKey, DataSyncIdKey,
+        InnerTubeCookieKey, VisitorDataKey, DataSyncIdKey, YouTubeDelegatedPageIdKey,
         AccountNameKey, AccountEmailKey, AccountChannelHandleKey, AccountPhotoUrlKey, AccountModeKey
     )
     RemoteSeenKeys.forEach { invalidateDataStoreCache(it) }
@@ -60,6 +62,7 @@ suspend fun signOutYouTubeAccount(context: Context) {
         // fresh anonymous one, so guest requests start clean instead of reusing the account's identity.
         prefs.remove(VisitorDataKey)
         prefs.remove(DataSyncIdKey)
+        prefs.remove(YouTubeDelegatedPageIdKey)
         prefs.remove(AccountNameKey)
         prefs.remove(AccountEmailKey)
         prefs.remove(AccountChannelHandleKey)
@@ -68,7 +71,7 @@ suspend fun signOutYouTubeAccount(context: Context) {
         RemoteSeenKeys.forEach { prefs.remove(it) }
     }
     invalidateDataStoreCache(
-        InnerTubeCookieKey, VisitorDataKey, DataSyncIdKey,
+        InnerTubeCookieKey, VisitorDataKey, DataSyncIdKey, YouTubeDelegatedPageIdKey,
         AccountNameKey, AccountEmailKey, AccountChannelHandleKey, AccountPhotoUrlKey, AccountModeKey
     )
     RemoteSeenKeys.forEach { invalidateDataStoreCache(it) }

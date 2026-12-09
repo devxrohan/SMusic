@@ -23,6 +23,7 @@ import com.devxrohan.smusic.constants.AccountNameKey
 import com.devxrohan.smusic.constants.AccountPhotoUrlKey
 import com.devxrohan.smusic.constants.InnerTubeCookieKey
 import com.devxrohan.smusic.constants.VisitorDataKey
+import com.devxrohan.smusic.constants.YouTubeDelegatedPageIdKey
 import com.devxrohan.smusic.innertube.YouTube
 import com.devxrohan.smusic.innertube.utils.parseCookieString
 import com.devxrohan.smusic.ui.component.IconButton
@@ -34,7 +35,9 @@ import kotlinx.coroutines.delay
 import kotlinx.coroutines.launch
 import androidx.datastore.preferences.core.edit
 import com.devxrohan.smusic.utils.dataStore
+import com.devxrohan.smusic.utils.invalidateDataStoreCache
 import kotlinx.coroutines.withContext
+import org.json.JSONTokener
 
 private const val YOUTUBE_MUSIC_URL = "https://music.youtube.com/"
 private const val MAX_RETRY_ATTEMPTS = 3
@@ -194,14 +197,25 @@ fun YouTubeLoginScreen(navController: NavController, onScreenReady: () -> Unit =
                                 if ("SAPISID" in parsedCookies) {
                                     if (!isLoadingAccountInfo) {
                                         isLoadingAccountInfo = true
-                                        // Connecting merges the account into the existing profile; nothing local is cleared.
-                                        coroutineScope.launch(Dispatchers.IO) {
-                                            withContext(Dispatchers.Main) {
-                                                // Activate the exact cookie captured from WebView before
-                                                // querying accountInfo; otherwise the request can run
-                                                // against a stale/empty in-memory YouTube session.
-                                                innerTubeCookie = youTubeCookieString
-                                                YouTube.cookie = youTubeCookieString
+                                        view.evaluateJavascript(
+                                            "window.ytcfg?.get?.('DELEGATED_SESSION_ID') ?? null",
+                                        ) { response ->
+                                            if (view.url?.startsWith(YOUTUBE_MUSIC_URL) != true ||
+                                                CookieManager.getInstance().getCookie(url) != youTubeCookieString
+                                            ) {
+                                                isLoadingAccountInfo = false
+                                                return@evaluateJavascript
+                                            }
+                                            val pageId = runCatching { JSONTokener(response).nextValue() as? String }
+                                                .getOrNull()?.takeIf { it.length in 1..32 && it.all { ch -> ch in '0'..'9' } }
+                                            coroutineScope.launch {
+                                                context.dataStore.edit { prefs ->
+                                                    prefs[InnerTubeCookieKey] = youTubeCookieString
+                                                    if (pageId == null) prefs.remove(YouTubeDelegatedPageIdKey)
+                                                    else prefs[YouTubeDelegatedPageIdKey] = pageId
+                                                }
+                                                invalidateDataStoreCache(InnerTubeCookieKey, YouTubeDelegatedPageIdKey)
+                                                YouTube.setAccountSession(youTubeCookieString, pageId)
                                                 CookieManager.getInstance().flush()
                                                 delay(300)
                                                 fetchAccountInfoWithRetry()

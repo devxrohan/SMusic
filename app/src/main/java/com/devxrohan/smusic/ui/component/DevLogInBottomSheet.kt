@@ -89,6 +89,8 @@ fun DevLogInBottomSheet(
             Spacer(modifier = Modifier.height(20.dp))
 
             OutlinedTextField(
+                shape = MaterialTheme.shapes.large,
+                colors = formTextFieldColors(),
                 value = textValue,
                 onValueChange = { textValue = it },
                 modifier = Modifier.fillMaxWidth(),

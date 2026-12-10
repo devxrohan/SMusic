@@ -1,0 +1,38 @@
+{
+  "subtitle": "Search and playback improvements",
+  "summary": "Find the recording you want faster, with better search results and more reliable background playback. This beta also reduces unnecessary audio processing and improves release image previews.",
+  "new": [
+    {
+      "title": "Find another version",
+      "detail": "Open the Now Playing menu to choose a different recording of the current song. The rest of your queue stays in place, and SMusic remembers your choice."
+    },
+    {
+      "title": "Top search result",
+      "detail": "Search highlights the strongest song match with artwork and a play button."
+    }
+  ],
+  "improvements": [
+    {
+      "title": "Search suggestions and filters",
+      "detail": "Recent suggestions are reused, and filters apply consistently as more results load."
+    },
+    {
+      "title": "Playback efficiency",
+      "detail": "DJ, Spatial, and 8D bypass unnecessary buffer copies when off. The player also schedules audio work less frequently when it can."
+    }
+  ],
+  "fixes": [
+    {
+      "title": "Background pause and resume",
+      "detail": "The playback service and notification close after a short idle period when paused. Media controls can reopen the saved queue and resume from the saved position."
+    },
+    {
+      "title": "Queue persistence",
+      "detail": "Queue snapshots are written in order off the main thread. An interrupted restore cannot cancel the playback service's other jobs."
+    },
+    {
+      "title": "Release showcase images",
+      "detail": "Tap a showcase image to open it in its own preview without triggering Android's text selection animation."
+    }
+  ]
+}

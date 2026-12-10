@@ -2,14 +2,13 @@ package com.devxrohan.smusic.playback
 
 import androidx.media3.common.C
 import androidx.media3.common.audio.AudioProcessor
-import androidx.media3.common.audio.BaseAudioProcessor
 import androidx.media3.common.util.UnstableApi
 import java.nio.ByteOrder
 import kotlin.math.roundToInt
 
 /** Expands stereo width with mid/side processing and cross-feed delay. */
 @UnstableApi
-class SpatialAudioProcessor : BaseAudioProcessor() {
+class SpatialAudioProcessor : BypassableAudioProcessor() {
 
     @Volatile
     var enabled: Boolean = false
@@ -50,7 +49,7 @@ class SpatialAudioProcessor : BaseAudioProcessor() {
         return inputAudioFormat
     }
 
-    override fun onFlush() {
+    override fun resetEffectState() {
         delayLeft.fill(0)
         delayRight.fill(0)
         delayIndex = 0
@@ -71,9 +70,7 @@ class SpatialAudioProcessor : BaseAudioProcessor() {
         if (remaining == 0) return
 
         if (bypass || !enabled) {
-            val outputBuffer = replaceOutputBuffer(remaining)
-            outputBuffer.put(inputBuffer)
-            outputBuffer.flip()
+            forwardInput(inputBuffer)
             return
         }
 

@@ -2,7 +2,6 @@ package com.devxrohan.smusic.playback
 
 import androidx.media3.common.C
 import androidx.media3.common.audio.AudioProcessor
-import androidx.media3.common.audio.BaseAudioProcessor
 import androidx.media3.common.util.UnstableApi
 import java.nio.ByteBuffer
 import java.nio.ByteOrder
@@ -30,7 +29,7 @@ enum class DjPreset(val title: String, val subtitle: String, @param:DrawableRes 
 }
 
 @UnstableApi
-class DjAudioProcessor : BaseAudioProcessor() {
+class DjAudioProcessor : BypassableAudioProcessor() {
 
     // Clear delay, filter and modulation buffers when enabling effects to prevent stale audio replay.
     @Volatile
@@ -278,7 +277,7 @@ class DjAudioProcessor : BaseAudioProcessor() {
         return inputAudioFormat
     }
 
-    override fun onFlush() {
+    override fun resetEffectState() {
         resetState()
     }
 
@@ -332,10 +331,10 @@ class DjAudioProcessor : BaseAudioProcessor() {
         val remaining = inputBuffer.remaining()
         if (remaining == 0) return
 
-        val outputBuffer = replaceOutputBuffer(remaining)
-        // Use native byte order for Media3 PCM reads and writes.
-        inputBuffer.order(ByteOrder.nativeOrder())
-        outputBuffer.order(ByteOrder.nativeOrder())
+        if (bypass || !enabled) {
+            forwardInput(inputBuffer)
+            return
+        }
 
         // If bypass is active or all features disabled, fast untouched copy
         val isEchoOn = echoEnabled && echoWetMix > 0.01f
@@ -348,12 +347,14 @@ class DjAudioProcessor : BaseAudioProcessor() {
         val isPumpOn = pumpDepth > 0.01f
         val isBassShelfOn = bassShelfGain > 0.01f
 
-        if (bypass || !enabled || (!isEchoOn && !isFilterOn && !isFlangerOn && !isSatOn && !isBassCutOn && !isWowOn && !isVinylNoiseOn && !isPumpOn && !isBassShelfOn)) {
-            outputBuffer.put(inputBuffer)
-            outputBuffer.flip()
+        if (!isEchoOn && !isFilterOn && !isFlangerOn && !isSatOn && !isBassCutOn && !isWowOn && !isVinylNoiseOn && !isPumpOn && !isBassShelfOn) {
+            forwardInput(inputBuffer)
             return
         }
 
+        val outputBuffer = replaceOutputBuffer(remaining)
+        inputBuffer.order(ByteOrder.nativeOrder())
+        outputBuffer.order(ByteOrder.nativeOrder())
         val sr = sampleRate.toFloat()
         val feedback = echoFeedback
         // Delay Time slider scales the diffuser's size, clamped so the longest comb

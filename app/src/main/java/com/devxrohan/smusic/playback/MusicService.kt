@@ -455,6 +455,7 @@ class MusicService :
                 .Builder(this)
                 .setMediaSourceFactory(sharedMediaSources)
                 .setRenderersFactory(createRenderersFactory())
+                .experimentalSetDynamicSchedulingEnabled(true)
                 .setHandleAudioBecomingNoisy(true)
                 .setWakeMode(C.WAKE_MODE_NETWORK)
                 .setAudioAttributes(
@@ -480,6 +481,7 @@ class MusicService :
                 preparedEffects = renderers
                 ExoPlayer.Builder(this).setMediaSourceFactory(sharedMediaSources)
                     .setRenderersFactory(renderers)
+                    .experimentalSetDynamicSchedulingEnabled(true)
                     .setWakeMode(C.WAKE_MODE_NETWORK)
                     .setAudioAttributes(player.audioAttributes, false).setHandleAudioBecomingNoisy(true).build().apply {
                         setAudioSessionId(player.audioSessionId)

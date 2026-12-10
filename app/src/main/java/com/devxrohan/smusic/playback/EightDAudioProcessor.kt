@@ -2,7 +2,6 @@ package com.devxrohan.smusic.playback
 
 import androidx.media3.common.C
 import androidx.media3.common.audio.AudioProcessor
-import androidx.media3.common.audio.BaseAudioProcessor
 import androidx.media3.common.util.UnstableApi
 import java.nio.ByteBuffer
 import java.nio.ByteOrder
@@ -12,7 +11,7 @@ import kotlin.math.sin
 
 /** Stereo spatial processing with orbital panning, fractional delays and room reflections. */
 @UnstableApi
-class EightDAudioProcessor : BaseAudioProcessor() {
+class EightDAudioProcessor : BypassableAudioProcessor() {
 
     @Volatile
     private var _enabled: Boolean = false
@@ -80,7 +79,7 @@ class EightDAudioProcessor : BaseAudioProcessor() {
         return inputAudioFormat
     }
 
-    override fun onFlush() {
+    override fun resetEffectState() {
         resetState()
     }
 
@@ -109,9 +108,7 @@ class EightDAudioProcessor : BaseAudioProcessor() {
         // If bypass is active or effect disabled, pass through untouched immediately
         if (bypass || !enabled) {
             currentEnabledAlpha = 0f
-            val outputBuffer = replaceOutputBuffer(remaining)
-            outputBuffer.put(inputBuffer)
-            outputBuffer.flip()
+            forwardInput(inputBuffer)
             return
         }
 

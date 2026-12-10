@@ -185,6 +185,18 @@ fun PlayerMenu(
     val playerConnection = LocalPlayerConnection.current ?: return
     val artworkVideoId by playerConnection.artworkVideoId.collectAsState()
     var refetching by remember(mediaMetadata.id) { mutableStateOf(false) }
+    var choosingVersion by remember(mediaMetadata.id) { mutableStateOf(false) }
+    if (choosingVersion) {
+        RecordingVersionDialog(
+            track = mediaMetadata,
+            onChoose = {
+                playerConnection.service.chooseCurrentRecording(mediaMetadata.id, it).also { changed ->
+                    if (changed) onDismiss()
+                }
+            },
+            onDismiss = { choosingVersion = false },
+        )
+    }
     val sleepTimer = playerConnection.service.sleepTimer
     var showSleepTimerDialog by rememberSaveable { mutableStateOf(false) }
     if (showSleepTimerDialog) {
@@ -571,6 +583,14 @@ fun PlayerMenu(
                     }
 
                     if (mediaMetadata.id.matches(Regex("[A-Za-z0-9_-]{11}"))) {
+                        item {
+                            androidx.compose.material3.ListItem(
+                                headlineContent = { Text("Find another version") },
+                                leadingContent = { Icon(painterResource(R.drawable.search), null) },
+                                colors = androidx.compose.material3.ListItemDefaults.colors(containerColor = Color.Transparent),
+                                modifier = Modifier.clickable { choosingVersion = true },
+                            )
+                        }
                         item {
                             androidx.compose.material3.ListItem(
                                 headlineContent = { Text(if (refetching) "Refetching…" else stringResource(R.string.refetch)) },

@@ -18,7 +18,10 @@ import kotlinx.coroutines.withTimeoutOrNull
 import org.json.JSONArray
 import org.json.JSONObject
 
-internal class MusicOnlyResolver(private val downloaded: (String) -> Boolean) {
+internal class MusicOnlyResolver(
+    private val preferred: (String) -> Boolean = { false },
+    private val downloaded: (String) -> Boolean,
+) {
     private data class Answer(val track: MediaMetadata?, val expires: Long)
     private val answers = LinkedHashMap<String, Answer>()
     private val gate = Mutex()
@@ -27,7 +30,8 @@ internal class MusicOnlyResolver(private val downloaded: (String) -> Boolean) {
         val track = item.metadata ?: return false
         val scheme = item.localConfiguration?.uri?.scheme
         return track.musicVideoType in setOf(MUSIC_VIDEO_TYPE_OMV, MUSIC_VIDEO_TYPE_UGC) &&
-            youtubeId.matches(track.id) && scheme != "file" && scheme != "content" && !downloaded(track.id)
+            youtubeId.matches(track.id) && scheme != "file" && scheme != "content" &&
+            !downloaded(track.id) && !preferred(track.id)
     }
 
     suspend fun resolve(item: MediaItem): MediaItem {

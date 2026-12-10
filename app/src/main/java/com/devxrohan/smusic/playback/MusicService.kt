@@ -420,10 +420,12 @@ class MusicService :
     }
 
     private lateinit var musicOnlyQueue: MusicOnlyQueueController
-    private val musicOnlyResolver by lazy { MusicOnlyResolver { id -> downloadCache.isCached(id, 0, 1) } }
+    private val preferredRecordings by lazy { PreferredRecordingStore(this) }
+    private val musicOnlyResolver by lazy {
+        MusicOnlyResolver(preferredRecordings::isExplicitChoice) { id -> downloadCache.isCached(id, 0, 1) }
+    }
     private var lastPlaybackSpeed = 1.0f
     private val discordPlaybackRevision = MutableStateFlow(0L)
-    private var mediaController: MediaController? = null
 
     val automixItems = MutableStateFlow<List<MediaItem>>(emptyList())
 
@@ -969,6 +971,30 @@ class MusicService :
     }
 
     private var queueSelectionJob: Job? = null
+    private var manualRecordingTransition: String? = null
+
+    fun chooseCurrentRecording(originalId: String, track: MediaMetadata): Boolean {
+        val active = player
+        val original = active.currentMediaItem ?: return false
+        if (original.mediaId != originalId || queueLoadJob?.isActive == true) return false
+        queueSelectionJob?.cancel()
+        val index = active.currentMediaItemIndex
+        val shouldPlay = active.playWhenReady
+        preferredRecordings.remember(originalId, track)
+        manualRecordingTransition = track.id
+        active.replaceMediaItem(index, track.toMediaItem().retainQueueExtras(original))
+        active.seekToDefaultPosition(index)
+        active.prepare()
+        active.playWhenReady = shouldPlay
+        return true
+    }
+
+    private fun preferredRecording(item: MediaItem): MediaItem {
+        if (!preferredRecordings.hasPreference(item.mediaId)) return item
+        val scheme = item.localConfiguration?.uri?.scheme
+        if (scheme == "file" || scheme == "content" || downloadCache.isCached(item.mediaId, 0, 1)) return item
+        return preferredRecordings.resolve(item, dataStore.get(HideExplicitKey, false))
+    }
 
     fun playQueuedItem(index: Int) {
         if (index !in 0 until player.mediaItemCount) return
@@ -977,11 +1003,13 @@ class MusicService :
         val original = active.getMediaItemAt(index)
         queueSelectionJob = scope.launch {
             val key = com.devxrohan.smusic.constants.PreferMusicOnlyKey
-            val answer = if (dataStore.get(key, false)) musicOnlyResolver.resolve(original) else original
+            val preferred = preferredRecording(original)
+            val answer = if (preferred === original && dataStore.get(key, false)) musicOnlyResolver.resolve(original) else preferred
             if (player !== active || index >= active.mediaItemCount) return@launch
             val queued = active.getMediaItemAt(index)
             if (queued !== original && queued.mediaId != answer.mediaId) return@launch
-            if (queued === original && answer.mediaId != original.mediaId && dataStore.get(key, false)) {
+            if (queued === original && answer.mediaId != original.mediaId &&
+                (preferred !== original || dataStore.get(key, false))) {
                 active.replaceMediaItem(index, answer)
             }
             active.seekToDefaultPosition(index)
@@ -1011,17 +1039,20 @@ class MusicService :
         player.shuffleModeEnabled = isPermanentShuffle && queue !is PlaylistShuffleQueue
         if (queue is PlaylistShuffleQueue) player.repeatMode = Player.REPEAT_MODE_OFF
         val selectionSeed = (queue as? YouTubeQueue)?.selectionSeed ?: effectiveQueue.preloadItem
-        val selectedVideo = selectionSeed?.toMediaItem()?.takeIf {
+        val selectedItem = selectionSeed?.toMediaItem()
+        val preferredSeed = selectedItem?.let(::preferredRecording)?.takeIf { it !== selectedItem }
+        val selectedVideo = selectedItem?.takeIf {
+            preferredSeed == null &&
             dataStore.get(com.devxrohan.smusic.constants.PreferMusicOnlyKey, false) && musicOnlyResolver.canResolve(it)
         }
-        val usePreload = selectedVideo != null || effectiveQueue.preloadItem != null
+        val usePreload = selectedVideo != null || preferredSeed != null || effectiveQueue.preloadItem != null
         if (selectedVideo != null) {
             player.stop()
             player.setMediaItem(selectedVideo)
             player.playWhenReady = playWhenReady
         }
         if (usePreload && selectedVideo == null) {
-            player.setMediaItem(effectiveQueue.preloadItem!!.toMediaItem())
+            player.setMediaItem(preferredSeed ?: preferredRecording(effectiveQueue.preloadItem!!.toMediaItem()))
             player.prepare()
             player.playWhenReady = playWhenReady
         }
@@ -1044,6 +1075,9 @@ class MusicService :
                 withContext(Dispatchers.IO) {
                     effectiveQueue.getInitialStatus().filterExplicit(dataStore.get(HideExplicitKey, false))
                 }
+            if (!usePreload && initialStatus.position == 0L) {
+                initialStatus = initialStatus.copy(items = initialStatus.items.map(::preferredRecording))
+            }
             if (!usePreload && dataStore.get(com.devxrohan.smusic.constants.PreferMusicOnlyKey, false) && initialStatus.items.isNotEmpty() && initialStatus.position == 0L) {
                 val index = initialStatus.mediaItemIndex.coerceIn(initialStatus.items.indices)
                 val original = initialStatus.items[index]
@@ -1063,13 +1097,13 @@ class MusicService :
                     ?: initialStatus.items.indexOfFirst { it.mediaId == selectionSeed?.id }
                 player.addMediaItems(
                     0,
-                    initialStatus.items.subList(0, seedIndex.coerceAtLeast(0))
+                    initialStatus.items.subList(0, seedIndex.coerceAtLeast(0)).map(::preferredRecording)
                 )
                 player.addMediaItems(
                     initialStatus.items.subList(
                         seedIndex + 1,
                         initialStatus.items.size
-                    )
+                    ).map(::preferredRecording)
                 )
             } else {
                 player.setMediaItems(
@@ -1840,6 +1874,9 @@ class MusicService :
         mediaItem: MediaItem?,
         reason: Int,
     ) {
+        val isManualRecordingChange = manualRecordingTransition != null &&
+            mediaItem?.mediaId == manualRecordingTransition
+        if (mediaItem != null) manualRecordingTransition = null
         (currentQueue as? PlaylistShuffleQueue)?.let { queue ->
             if (reason == Player.MEDIA_ITEM_TRANSITION_REASON_AUTO) {
                 currentShuffleTrack?.let { playlistShuffle.markPlayed(queue.playlistId, it) }
@@ -1870,7 +1907,7 @@ class MusicService :
         // Pulse-aware auto pagination. Keep the old setting, but make it reliable: load before the
         // last few items, guard against concurrent requests, and allow Pulse queues to synthesize
         // seed-aware similar content when the provider's short page is exhausted.
-        if (dataStore.get(AutoLoadMoreKey, true) &&
+        if (!isManualRecordingChange && dataStore.get(AutoLoadMoreKey, true) &&
             reason != Player.MEDIA_ITEM_TRANSITION_REASON_REPEAT &&
             player.mediaItemCount - player.currentMediaItemIndex <= 8 &&
             currentQueue.hasNextPage() &&
@@ -1884,6 +1921,7 @@ class MusicService :
                 try {
                     repeat(3) {
                         val page = pageQueue.nextPage().filterExplicit(dataStore.get(HideExplicitKey, false))
+                            .map(::preferredRecording)
                         if (pageGeneration != queueLoadGeneration || currentQueue !== pageQueue || player.playbackState == STATE_IDLE) return@launch
                         val occupied = if (dataStore.get(com.devxrohan.smusic.constants.AvoidQueueRepeatsKey, true))
                             queueHeardIds + (0 until player.mediaItemCount).map { player.getMediaItemAt(it).mediaId }

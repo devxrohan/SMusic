@@ -4,6 +4,10 @@ import android.util.AtomicFile
 import com.devxrohan.smusic.models.PersistPlayerState
 import com.devxrohan.smusic.models.PersistQueue
 import java.io.File
+import kotlinx.coroutines.CoroutineScope
+import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.channels.Channel
+import kotlinx.coroutines.launch
 
 /** One durable generation of queue, suggestions and player preferences; legacy files stay readable. */
 internal class PlaybackSessionStore(filesDir: File) {
@@ -19,6 +23,16 @@ internal class PlaybackSessionStore(filesDir: File) {
     )
     private val atomic = AtomicFile(File(filesDir, FILE_NAME))
     private var lastWritten: Session? = null
+
+    fun enqueue(session: Session?, onError: (Exception) -> Unit) {
+        pendingWrites.trySend {
+            try {
+                if (session == null) clear() else write(session)
+            } catch (failure: Exception) {
+                onError(failure)
+            }
+        }
+    }
     @Synchronized fun read(): Session? {
         if (!atomic.baseFile.exists() && !File(atomic.baseFile.path + ".bak").exists()) return null
         return atomic.openRead().use { stream ->
@@ -40,5 +54,12 @@ internal class PlaybackSessionStore(filesDir: File) {
         lastWritten = null
         atomic.delete()
     }
-    companion object { const val FILE_NAME = "persistent_session.data" }
+    companion object {
+        const val FILE_NAME = "persistent_session.data"
+        private val pendingWrites = Channel<() -> Unit>(Channel.CONFLATED).also { pending ->
+            CoroutineScope(Dispatchers.IO).launch {
+                for (write in pending) write()
+            }
+        }
+    }
 }

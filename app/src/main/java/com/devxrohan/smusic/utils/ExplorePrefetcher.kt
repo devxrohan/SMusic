@@ -55,7 +55,7 @@ object ExplorePrefetcher {
     /** Cards are small: ask the server for a small image instead of decoding a huge one. */
     fun cardImageUrl(url: String): String = if (url.contains("ytimg.com")) url else url.resize(360, 360)
 
-    /** Call once from Application.onCreate (after YouTube locale/proxy are configured). */
+    /** Start prefetch once the app's main UI becomes visible. */
     fun start(context: Context) {
         synchronized(lock) {
             if (started) return

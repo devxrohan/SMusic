@@ -4,7 +4,6 @@
 package com.devxrohan.smusic.playback
 
 import android.app.PendingIntent
-import android.content.ComponentName
 import android.content.Context
 import android.content.Intent
 import android.database.SQLException
@@ -62,10 +61,8 @@ import androidx.media3.extractor.mkv.MatroskaExtractor
 import androidx.media3.extractor.mp4.FragmentedMp4Extractor
 import androidx.media3.session.CommandButton
 import androidx.media3.session.DefaultMediaNotificationProvider
-import androidx.media3.session.MediaController
 import androidx.media3.session.MediaLibraryService
 import androidx.media3.session.MediaSession
-import androidx.media3.session.SessionToken
 import com.devxrohan.smusic.innertube.YouTube
 import com.devxrohan.smusic.innertube.models.SongItem
 import com.devxrohan.smusic.innertube.models.WatchEndpoint
@@ -167,7 +164,6 @@ import com.devxrohan.smusic.utils.get
 import com.devxrohan.smusic.utils.getSuspend
 import com.devxrohan.smusic.utils.initializeCache
 import com.devxrohan.smusic.utils.reportException
-import com.google.common.util.concurrent.MoreExecutors
 import dagger.hilt.android.AndroidEntryPoint
 import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.CoroutineScope
@@ -180,6 +176,7 @@ import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.ExperimentalCoroutinesApi
 import kotlinx.coroutines.FlowPreview
 import kotlinx.coroutines.Job
+import kotlinx.coroutines.SupervisorJob
 import kotlinx.coroutines.TimeoutCancellationException
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.flow.MutableStateFlow
@@ -197,6 +194,7 @@ import kotlinx.coroutines.isActive
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.plus
 import kotlinx.coroutines.runBlocking
+import kotlinx.coroutines.guava.future
 import kotlinx.coroutines.withContext
 import kotlinx.coroutines.withTimeout
 import okhttp3.OkHttpClient
@@ -306,11 +304,15 @@ class MusicService :
     private var lastAudioFocusState = AudioManager.AUDIOFOCUS_NONE
     private var wasPlayingBeforeAudioFocusLoss = false
     private var hasAudioFocus = false
+    private var audioFocusRegistered = false
+    private var applyingFocusPause = false
 
-    private var scope = CoroutineScope(Dispatchers.Main) + Job()
+    // A failed media command must not cancel the session's other lifecycle jobs.
+    private val scope = CoroutineScope(Dispatchers.Main + SupervisorJob())
     private val binder = MusicBinder()
     private var hasBoundClients = false
     private var hasCalledStartForeground = false
+    private var shuttingDown = false
 
     private lateinit var connectivityManager: ConnectivityManager
     lateinit var connectivityObserver: NetworkConnectivityObserver
@@ -339,11 +341,7 @@ class MusicService :
             database.format(mediaMetadata?.id)
         }
 
-    val playerVolume = MutableStateFlow(
-        kotlinx.coroutines.runBlocking {
-            dataStore.getSuspend(PlayerVolumeKey, 1f)
-        }.coerceIn(0f, 1f)
-    )
+    val playerVolume = MutableStateFlow(1f)
 
     lateinit var sleepTimer: SleepTimer
 
@@ -438,6 +436,7 @@ class MusicService :
         // Populate the preference cache before restoring service state and configuring audio
         // processors.
         runBlocking { dataStore.initializeCache() }
+        playerVolume.value = dataStore.get(PlayerVolumeKey, 1f).coerceIn(0f, 1f)
         setMediaNotificationProvider(
             DefaultMediaNotificationProvider(
                 this,
@@ -541,6 +540,14 @@ class MusicService :
         mediaLibrarySessionCallback.apply {
             toggleLike = ::toggleLike
             toggleLibrary = ::toggleLibrary
+            resumePlayback = ::resumeSavedPlayback
+            onPlaybackCommand = { stop ->
+                clearInterruptedPlayback()
+                if (stop) {
+                    saveQueueToDisk()
+                    scope.launch { stopForegroundAndSelf(saveSession = false) }
+                }
+            }
         }
         mediaSession =
             MediaLibrarySession
@@ -556,16 +563,7 @@ class MusicService :
                 .build()
         player.repeatMode = dataStore.get(RepeatModeKey, REPEAT_MODE_OFF)
 
-        // Keep a connected controller so that notification works
-        val sessionToken = SessionToken(this, ComponentName(this, MusicService::class.java))
-        val controllerFuture = MediaController.Builder(this, sessionToken).buildAsync()
-        controllerFuture.addListener(
-            {
-                runCatching { mediaController = controllerFuture.get() }
-                    .onFailure(::reportException)
-            },
-            MoreExecutors.directExecutor()
-        )
+        addSession(mediaSession)
 
         connectivityManager = getSystemService()!!
         connectivityObserver = NetworkConnectivityObserver(this)
@@ -680,7 +678,8 @@ class MusicService :
                             PlaybackSessionStore.Session(queue, automix, state)
                         }.getOrNull()
                 }
-                if (restoreGeneration == queueLoadGeneration && session != null && player.mediaItemCount == 0 && session.queue.items.isNotEmpty()) {
+                if (!mediaButtonResuming && restoreGeneration == queueLoadGeneration && session != null &&
+                    player.mediaItemCount == 0 && session.queue.items.isNotEmpty()) {
                     val saved = session.queue
                     val savedIndex = saved.mediaItemIndex.coerceIn(0, saved.items.lastIndex)
                     val available = saved.items.filterNot { it.id.startsWith("addon:") }
@@ -716,15 +715,6 @@ class MusicService :
             }
         }
 
-        // Use one periodic queue-save job and cancel it with the service scope.
-        scope.launch {
-            while (isActive) {
-                delay(if (player.isPlaying) 10.seconds else 30.seconds)
-                if (dataStore.get(PersistentQueueKey, true)) {
-                    saveQueueToDisk()
-                }
-            }
-        }
     }
 
     private fun setupAudioFocus() {
@@ -747,15 +737,13 @@ class MusicService :
     }
 
     private fun handleAudioFocusChange(focusChange: Int) {
+        if (shuttingDown || !audioFocusRegistered) return
         if (focusChange != AudioManager.AUDIOFOCUS_GAIN && ::overlapCrossfade.isInitialized) overlapCrossfade.abort()
         when (focusChange) {
             AudioManager.AUDIOFOCUS_GAIN -> {
                 hasAudioFocus = true
 
-                if (wasPlayingBeforeAudioFocusLoss) {
-                    player.play()
-                    wasPlayingBeforeAudioFocusLoss = false
-                }
+                resumeInterruptedPlayback()
 
                 player.volume = playerVolume.value
 
@@ -766,7 +754,7 @@ class MusicService :
                 hasAudioFocus = false
                 wasPlayingBeforeAudioFocusLoss = false
 
-                if (player.isPlaying) {
+                if (player.playWhenReady) {
                     player.pause()
                 }
 
@@ -777,10 +765,16 @@ class MusicService :
 
             AudioManager.AUDIOFOCUS_LOSS_TRANSIENT -> {
                 hasAudioFocus = false
-                wasPlayingBeforeAudioFocusLoss = player.isPlaying
-
-                if (player.isPlaying) {
-                    player.pause()
+                if (player.playWhenReady) {
+                    wasPlayingBeforeAudioFocusLoss = true
+                    pausedIdleStopJob?.cancel()
+                    pausedIdleStopJob = null
+                    applyingFocusPause = true
+                    try {
+                        player.pause()
+                    } finally {
+                        applyingFocusPause = false
+                    }
                 }
 
                 lastAudioFocusState = focusChange
@@ -788,8 +782,6 @@ class MusicService :
 
             AudioManager.AUDIOFOCUS_LOSS_TRANSIENT_CAN_DUCK -> {
                 hasAudioFocus = false
-                wasPlayingBeforeAudioFocusLoss = player.isPlaying
-
                 if (player.isPlaying) {
                     player.volume = (playerVolume.value * 0.2f)
                 }
@@ -800,10 +792,7 @@ class MusicService :
             AudioManager.AUDIOFOCUS_GAIN_TRANSIENT -> {
                 hasAudioFocus = true
 
-                if (wasPlayingBeforeAudioFocusLoss) {
-                    player.play()
-                    wasPlayingBeforeAudioFocusLoss = false
-                }
+                resumeInterruptedPlayback()
 
                 player.volume = playerVolume.value
 
@@ -817,6 +806,22 @@ class MusicService :
 
                 lastAudioFocusState = focusChange
             }
+        }
+    }
+
+    private fun resumeInterruptedPlayback() {
+        if (!wasPlayingBeforeAudioFocusLoss) return
+        wasPlayingBeforeAudioFocusLoss = false
+        if (hasResumablePlayback()) player.play()
+        else schedulePausedStopIfIdle()
+    }
+
+    private fun clearInterruptedPlayback() {
+        if (!wasPlayingBeforeAudioFocusLoss) return
+        wasPlayingBeforeAudioFocusLoss = false
+        if (!player.playWhenReady) {
+            abandonAudioFocus()
+            schedulePausedStopIfIdle()
         }
     }
 
@@ -836,11 +841,13 @@ class MusicService :
         }
 
         hasAudioFocus = (result == AudioManager.AUDIOFOCUS_REQUEST_GRANTED)
+        if (hasAudioFocus) audioFocusRegistered = true
         return hasAudioFocus
     }
 
     private fun abandonAudioFocus() {
-        if (hasAudioFocus) {
+        if (audioFocusRegistered) {
+            audioFocusRegistered = false
             if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.O) {
                 (audioFocusRequest as? android.media.AudioFocusRequest)?.let { request ->
                     audioManager.abandonAudioFocusRequest(request)
@@ -848,8 +855,8 @@ class MusicService :
             } else {
                 audioManager.abandonAudioFocus(audioFocusChangeListener)
             }
-            hasAudioFocus = false
         }
+        hasAudioFocus = false
     }
 
     fun hasAudioFocusForPlayback(): Boolean {
@@ -881,6 +888,7 @@ class MusicService :
     }
 
     private fun updateNotification() {
+        if (shuttingDown) return
         mediaSession.setCustomLayout(
             listOf(
                 CommandButton
@@ -1029,11 +1037,11 @@ class MusicService :
             com.devxrohan.smusic.playback.queues.PulseRadioQueue(radioSeed, pulseEngine, database, dataStore) else queue
         queueSelectionJob?.cancel()
         queueLoadJob?.cancel()
+        pendingResumeShuffleOrder = null
         val loadGeneration = ++queueLoadGeneration
         queueHeardIds.clear()
         queueHeardRecordings.clear()
         queuePageLoadInProgress = false
-        if (!scope.isActive) scope = CoroutineScope(Dispatchers.Main) + Job()
         currentQueue = effectiveQueue
         currentShuffleTrack = null
         queueTitle = null
@@ -1950,24 +1958,14 @@ class MusicService :
         }
 
         // Guardar estado cuando cambia el item de medios
-        if (dataStore.get(PersistentQueueKey, true)) {
-            scope.launch {
-                delay(500) // Pequeño delay para asegurar que el estado esté estable
-                saveQueueToDisk()
-            }
-        }
+        scheduleQueueSave()
     }
 
     override fun onPlaybackStateChanged(
         @Player.State playbackState: Int,
     ) {
         // Guardar estado cuando cambia el estado de reproducción
-        if (dataStore.get(PersistentQueueKey, true) && playbackState != Player.STATE_BUFFERING) {
-            scope.launch {
-                delay(500)
-                saveQueueToDisk()
-            }
-        }
+        if (playbackState != Player.STATE_BUFFERING) scheduleQueueSave()
 
         // Cuando termina la reproducción, ocultar notificación si la cola está vacía
         if (playbackState == Player.STATE_ENDED) {
@@ -1985,6 +1983,9 @@ class MusicService :
     }
 
     override fun onPlayWhenReadyChanged(playWhenReady: Boolean, reason: Int) {
+        if (shuttingDown) return
+        if (!applyingFocusPause) clearInterruptedPlayback()
+        if (!playWhenReady) scheduleQueueSave()
         if (playWhenReady) {
             setupLoudnessEnhancer()
             setupEqualizer()
@@ -2004,6 +2005,13 @@ class MusicService :
         player: Player,
         events: Player.Events,
     ) {
+        if (shuttingDown) return
+        if (player === this.player && events.contains(Player.EVENT_TIMELINE_CHANGED)) {
+            pendingResumeShuffleOrder?.takeIf { it.size == this.player.mediaItemCount }?.let { order ->
+                pendingResumeShuffleOrder = null
+                this.player.setShuffleOrder(DefaultShuffleOrder(order.toIntArray(), System.currentTimeMillis()))
+            }
+        }
         if (player === this.player && events.containsAny(
                 Player.EVENT_IS_PLAYING_CHANGED,
                 Player.EVENT_PLAY_WHEN_READY_CHANGED,
@@ -2042,10 +2050,7 @@ class MusicService :
                 pausedIdleStopJob = null
             } else {
                 closeAudioEffectSession()
-                // Abandonar foco de audio cuando no está reproduciendo
-                if (!player.playWhenReady || player.playbackState == Player.STATE_IDLE || player.playbackState == Player.STATE_ENDED) {
-                    abandonAudioFocus()
-                }
+                if (!wasPlayingBeforeAudioFocusLoss) abandonAudioFocus()
                 schedulePausedStopIfIdle()
             }
         }
@@ -2067,12 +2072,7 @@ class MusicService :
         }
 
         // Guardar estado cuando cambia el modo aleatorio
-        if (dataStore.get(PersistentQueueKey, true)) {
-            scope.launch {
-                delay(300)
-                saveQueueToDisk()
-            }
-        }
+        scheduleQueueSave()
     }
 
     override fun onRepeatModeChanged(repeatMode: Int) {
@@ -2084,12 +2084,7 @@ class MusicService :
         }
 
         // Guardar estado cuando cambia el modo de repetición
-        if (dataStore.get(PersistentQueueKey, true)) {
-            scope.launch {
-                delay(300)
-                saveQueueToDisk()
-            }
-        }
+        scheduleQueueSave()
     }
 
     override fun onPlayerError(error: PlaybackException) {
@@ -2567,7 +2562,16 @@ class MusicService :
         }
     }
 
+    private var periodicQueueSaveJob: Job? = null
+
     override fun onIsPlayingChanged(isPlaying: Boolean) {
+        periodicQueueSaveJob?.cancel()
+        periodicQueueSaveJob = if (isPlaying) scope.launch {
+            while (isActive) {
+                delay(30.seconds)
+                if (dataStore.get(PersistentQueueKey, true)) saveQueueToDisk()
+            }
+        } else null
         visualizerManager.isPlaying = isPlaying
         if (isPlaying && ::player.isInitialized) {
             visualizerManager.start(player.audioSessionId)
@@ -2637,9 +2641,20 @@ class MusicService :
         }
     }
 
+    private var queueSaveJob: Job? = null
+
+    private fun scheduleQueueSave() {
+        if (!dataStore.get(PersistentQueueKey, true)) return
+        queueSaveJob?.cancel()
+        queueSaveJob = scope.launch {
+            delay(500)
+            saveQueueToDisk()
+        }
+    }
+
     private fun saveQueueToDisk() {
         if (!dataStore.get(PersistentQueueKey, true) || (player.playbackState == STATE_IDLE && player.mediaItemCount == 0)) {
-            playbackSessionStore.clear()
+            playbackSessionStore.enqueue(null, ::reportException)
             filesDir.resolve(PERSISTENT_AUTOMIX_FILE).delete()
             filesDir.resolve(PERSISTENT_QUEUE_FILE).delete()
             filesDir.resolve(PERSISTENT_PLAYER_STATE_FILE).delete()
@@ -2687,9 +2702,9 @@ class MusicService :
                 player.currentTimeline.playbackOrder(true).mapNotNull(savedIndexByPlayerIndex::get)
                     .takeIf { it.size == retained.size }.orEmpty()
             } else emptyList()
-            playbackSessionStore.write(PlaybackSessionStore.Session(
+            playbackSessionStore.enqueue(PlaybackSessionStore.Session(
                 persistQueue, persistAutomix, playerState, (currentQueue as? PlaylistShuffleQueue)?.playlistId, entries, order,
-            ))
+            ), ::reportException)
         } catch (e: Exception) {
             Log.e(TAG, "Error in saveQueueToDisk", e)
             reportException(e)
@@ -2702,7 +2717,7 @@ class MusicService :
         // Cancel service jobs before teardown so queue-save timers cannot outlive playback.
         sponsorSegmentSkipper.stop()
         scope.cancel()
-        if (dataStore.get(PersistentQueueKey, true)) {
+        if (!shuttingDown && dataStore.get(PersistentQueueKey, true)) {
             saveQueueToDisk()
         }
         abandonAudioFocus()
@@ -2715,9 +2730,7 @@ class MusicService :
         runCatching { visualizerManager.stop() }
         if (::overlapCrossfade.isInitialized) overlapCrossfade.close()
         if (::musicOnlyQueue.isInitialized) musicOnlyQueue.close()
-        mediaController?.release()
-        mediaController = null
-        mediaSession.release()
+        if (!shuttingDown) releaseMediaSession()
         player.removeListener(this)
         player.removeListener(sleepTimer)
         player.release()
@@ -2725,37 +2738,126 @@ class MusicService :
     }
 
     override fun onBind(intent: Intent?): android.os.IBinder {
+        val sessionBinder = super.onBind(intent)
+        if (sessionBinder != null) return sessionBinder
         hasBoundClients = true
         pausedIdleStopJob?.cancel()
         pausedIdleStopJob = null
-        return super.onBind(intent) ?: binder
+        return binder
     }
 
     override fun onUnbind(intent: Intent?): Boolean {
-        hasBoundClients = false
-        schedulePausedStopIfIdle()
+        if (intent?.action == null) {
+            hasBoundClients = false
+            schedulePausedStopIfIdle()
+        }
         return super.onUnbind(intent)
     }
 
     override fun onRebind(intent: Intent?) {
-        hasBoundClients = true
-        pausedIdleStopJob?.cancel()
-        pausedIdleStopJob = null
+        if (intent?.action == null) {
+            hasBoundClients = true
+            pausedIdleStopJob?.cancel()
+            pausedIdleStopJob = null
+        }
         super.onRebind(intent)
     }
 
     override fun onStartCommand(intent: Intent?, flags: Int, startId: Int): Int {
+        if (shuttingDown) {
+            stopSelf(startId)
+            return START_NOT_STICKY
+        }
+        if (intent?.action == Intent.ACTION_MEDIA_BUTTON && (!hasCalledStartForeground || !player.playWhenReady)) {
+            mediaButtonResuming = true
+            putMediaButtonStartInForeground()
+            scope.launch {
+                delay(8.seconds)
+                if (mediaButtonResuming && (!player.playWhenReady || player.mediaItemCount == 0)) {
+                    mediaButtonResuming = false
+                    if (hasBoundClients) {
+                        stopForeground(STOP_FOREGROUND_DETACH)
+                        hasCalledStartForeground = false
+                        updateNotification()
+                    } else stopForegroundAndSelf()
+                }
+            }
+        }
         super.onStartCommand(intent, flags, startId)
         // Prevent service restarts after an intentional shutdown.
         return START_NOT_STICKY
     }
 
     override fun onUpdateNotification(session: MediaSession, startInForegroundRequired: Boolean) {
-        val keepInForeground = startInForegroundRequired || hasResumablePlayback()
-        if (keepInForeground) hasCalledStartForeground = true
-        runCatching { super.onUpdateNotification(session, keepInForeground) }
+        if (shuttingDown) return
+        runCatching {
+            super.onUpdateNotification(session, startInForegroundRequired)
+            if (startInForegroundRequired) {
+                hasCalledStartForeground = true
+                if (player.mediaItemCount > 0 && player.playWhenReady) mediaButtonResuming = false
+            }
+        }
             .onFailure { reportException(it) }
     }
+
+    private var mediaButtonResuming = false
+    private var pendingResumeShuffleOrder: List<Int>? = null
+
+    private fun putMediaButtonStartInForeground() {
+        val manager = getSystemService(Context.NOTIFICATION_SERVICE) as android.app.NotificationManager
+        if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.O) {
+            manager.createNotificationChannel(android.app.NotificationChannel(
+                CHANNEL_ID, getString(R.string.music_player), android.app.NotificationManager.IMPORTANCE_LOW,
+            ))
+        }
+        val notification = androidx.core.app.NotificationCompat.Builder(this, CHANNEL_ID)
+            .setSmallIcon(R.mipmap.ic_launcher_monochrome)
+            .setContentTitle(getString(R.string.music_player))
+            .setContentText("Resuming playback…")
+            .setSilent(true)
+            .setOnlyAlertOnce(true)
+            .build()
+        runCatching {
+            androidx.core.app.ServiceCompat.startForeground(
+                this, NOTIFICATION_ID, notification, android.content.pm.ServiceInfo.FOREGROUND_SERVICE_TYPE_MEDIA_PLAYBACK,
+            )
+            hasCalledStartForeground = true
+        }.onFailure(::reportException)
+    }
+
+    private fun resumeSavedPlayback(): com.google.common.util.concurrent.ListenableFuture<MediaSession.MediaItemsWithStartPosition> =
+        scope.future {
+            mediaButtonResuming = true
+            check(dataStore.get(PersistentQueueKey, true)) { "Queue persistence is turned off" }
+            val generation = queueLoadGeneration
+            val session = withContext(Dispatchers.IO) { playbackSessionStore.read() }
+                ?: error("No saved playback session")
+            if (generation != queueLoadGeneration || player.mediaItemCount != 0) {
+                throw CancellationException("Playback changed while restoring the saved session")
+            }
+            val saved = session.queue
+            val indices = saved.items.indices.filterNot { saved.items[it].id.startsWith("addon:") }
+            check(indices.isNotEmpty()) { "No playable saved items" }
+            val savedIndex = saved.mediaItemIndex.coerceIn(saved.items.indices)
+            val index = indices.count { it < savedIndex }.coerceAtMost(indices.lastIndex)
+            val position = if (indices[index] == savedIndex) saved.position.coerceAtLeast(0) else 0L
+            val items = indices.map { entryIndex ->
+                val entry = session.entries.getOrNull(entryIndex)
+                saved.items[entryIndex].toMediaItem().restoreQueueFlags(entry?.manual == true, entry?.shuffleTrack)
+            }
+            val queue = ListQueue(saved.title, items, index, position)
+            currentQueue = session.shufflePlaylistId?.let { PlaylistShuffleQueue(it, queue) } ?: queue
+            queueTitle = saved.title
+            player.repeatMode = session.state.repeatMode.takeIf { it in 0..2 } ?: REPEAT_MODE_OFF
+            player.shuffleModeEnabled = session.state.shuffleModeEnabled && session.shufflePlaylistId == null
+            pendingResumeShuffleOrder = session.shuffleOrder.takeIf {
+                player.shuffleModeEnabled && indices.size == saved.items.size && it.size == items.size
+            }
+            automixItems.value = session.automix.items.filterNot { it.id.startsWith("addon:") }.map { it.toMediaItem() }
+            playerVolume.value = session.state.volume.takeIf { it.isFinite() }?.coerceIn(0f, 1f) ?: 1f
+            player.volume = playerVolume.value
+            MediaSession.MediaItemsWithStartPosition(items, index, position)
+        }
 
     private fun hasResumablePlayback(): Boolean {
         val state = player.playbackState
@@ -2765,15 +2867,21 @@ class MusicService :
             state != Player.STATE_ENDED
     }
 
-    /** Remove the foreground notification before stopping the service. */
-    private fun stopForegroundAndSelf() {
+    /** Save the listening position, then release the session and its notification. */
+    private fun stopForegroundAndSelf(saveSession: Boolean = true) {
+        if (shuttingDown) return
+        shuttingDown = true
+        wasPlayingBeforeAudioFocusLoss = false
         pausedIdleStopJob?.cancel()
         pausedIdleStopJob = null
-        // Revoke playback-resume intent before requesting asynchronous service teardown.
+        if (saveSession && dataStore.get(PersistentQueueKey, true)) saveQueueToDisk()
+        scope.cancel()
         runCatching {
             player.pause()
             player.stop()
         }
+        abandonAudioFocus()
+        releaseMediaSession()
         runCatching {
             if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.N) {
                 stopForeground(STOP_FOREGROUND_REMOVE)
@@ -2786,20 +2894,22 @@ class MusicService :
         stopSelf()
     }
 
+    private fun releaseMediaSession() {
+        mediaLibrarySessionCallback.close()
+        removeSession(mediaSession)
+        mediaSession.release()
+    }
+
     /** Stop after the idle grace period only when no UI client is bound. */
     private fun schedulePausedStopIfIdle() {
-        if (hasBoundClients) return
+        if (shuttingDown || hasBoundClients || wasPlayingBeforeAudioFocusLoss) return
         if (hasResumablePlayback() && player.playWhenReady) return
 
-        // Resume after transient focus loss only if no manual pause or lifecycle stop revoked playback
-        // intent.
-        val isTemporaryInterruption = wasPlayingBeforeAudioFocusLoss
-        val stopDelayMs = if (isTemporaryInterruption) 15 * 60 * 1000L else 5_000L
-
-        pausedIdleStopJob?.cancel()
+        if (pausedIdleStopJob?.isActive == true) return
         pausedIdleStopJob = scope.launch {
-            delay(stopDelayMs)
-            if (hasBoundClients) return@launch
+            delay(5.seconds)
+            pausedIdleStopJob = null
+            if (hasBoundClients || wasPlayingBeforeAudioFocusLoss) return@launch
             if (hasResumablePlayback() && player.playWhenReady) return@launch
             stopForegroundAndSelf()
         }
@@ -2808,13 +2918,13 @@ class MusicService :
     override fun onTaskRemoved(rootIntent: Intent?) {
         val stopOnTaskClear = dataStore.get(StopMusicOnTaskClearKey, false)
         when {
-            stopOnTaskClear || player.currentMediaItem == null -> stopForegroundAndSelf()
-            hasResumablePlayback() && player.playWhenReady -> overlapCrossfade.refresh()
-            else -> super.onTaskRemoved(rootIntent)
+            !stopOnTaskClear && hasResumablePlayback() && player.playWhenReady -> overlapCrossfade.refresh()
+            else -> stopForegroundAndSelf()
         }
     }
 
-    override fun onGetSession(controllerInfo: MediaSession.ControllerInfo) = mediaSession
+    override fun onGetSession(controllerInfo: MediaSession.ControllerInfo): MediaLibrarySession? =
+        mediaSession.takeUnless { shuttingDown }
 
     inner class MusicBinder : Binder() {
         val service: MusicService

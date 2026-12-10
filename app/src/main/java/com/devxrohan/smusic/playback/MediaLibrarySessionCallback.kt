@@ -10,6 +10,7 @@ import androidx.annotation.DrawableRes
 import androidx.core.net.toUri
 import androidx.media3.common.MediaItem
 import androidx.media3.common.MediaMetadata
+import androidx.media3.common.Player
 import androidx.media3.exoplayer.offline.Download
 import androidx.media3.session.LibraryResult
 import androidx.media3.session.MediaLibraryService
@@ -36,6 +37,7 @@ import dagger.hilt.android.qualifiers.ApplicationContext
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.Job
+import kotlinx.coroutines.cancel
 import kotlinx.coroutines.flow.first
 import kotlinx.coroutines.flow.flowOn
 import kotlinx.coroutines.flow.map
@@ -53,6 +55,30 @@ constructor(
     private val scope = CoroutineScope(Dispatchers.Main) + Job()
     var toggleLike: () -> Unit = {}
     var toggleLibrary: () -> Unit = {}
+    var onPlaybackCommand: (stop: Boolean) -> Unit = {}
+    var resumePlayback: () -> ListenableFuture<MediaSession.MediaItemsWithStartPosition> = {
+        Futures.immediateFailedFuture(IllegalStateException("No saved playback session"))
+    }
+
+    fun close() {
+        scope.cancel()
+    }
+
+    override fun onPlaybackResumption(
+        mediaSession: MediaSession,
+        controller: MediaSession.ControllerInfo,
+    ): ListenableFuture<MediaSession.MediaItemsWithStartPosition> = resumePlayback()
+
+    override fun onPlayerCommandRequest(
+        session: MediaSession,
+        controller: MediaSession.ControllerInfo,
+        playerCommand: Int,
+    ): Int {
+        if (playerCommand == Player.COMMAND_PLAY_PAUSE || playerCommand == Player.COMMAND_STOP) {
+            onPlaybackCommand(playerCommand == Player.COMMAND_STOP)
+        }
+        return SessionResult.RESULT_SUCCESS
+    }
 
     override fun onConnect(
         session: MediaSession,

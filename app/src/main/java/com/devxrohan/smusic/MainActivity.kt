@@ -112,7 +112,6 @@ import com.devxrohan.smusic.constants.SearchSource
 import com.devxrohan.smusic.constants.SearchSourceKey
 import com.devxrohan.smusic.constants.SlimNavBarKey
 import com.devxrohan.smusic.constants.NavBarStyle
-import com.devxrohan.smusic.constants.StopMusicOnTaskClearKey
 import com.devxrohan.smusic.db.MusicDatabase
 import com.devxrohan.smusic.share.nearby.SMusicShareLink
 import com.devxrohan.smusic.share.nearby.SharedPlaylist
@@ -156,7 +155,6 @@ import com.devxrohan.smusic.ui.utils.resetHeightOffset
 import com.devxrohan.smusic.utils.SyncUtils
 import com.devxrohan.smusic.utils.dataStore
 import com.devxrohan.smusic.utils.get
-import com.devxrohan.smusic.utils.getSuspend
 import com.devxrohan.smusic.utils.rememberEnumPreference
 import com.devxrohan.smusic.utils.rememberPreference
 import com.devxrohan.smusic.utils.isFreshInstall
@@ -211,6 +209,7 @@ class MainActivity : ComponentActivity() {
                 service: IBinder?,
             ) {
                 if (service is MusicBinder) {
+                    playerConnection?.dispose()
                     playerConnection =
                         PlayerConnection(this@MainActivity, service, database, lifecycleScope)
                 }
@@ -227,6 +226,7 @@ class MainActivity : ComponentActivity() {
     override fun onStart() {
         super.onStart()
         com.devxrohan.smusic.playback.AppForegroundTracker.isForeground = true
+        com.devxrohan.smusic.utils.ExplorePrefetcher.start(this)
         startService(Intent(this, MusicService::class.java))
         if (!isServiceBound) {
             bindService(
@@ -248,15 +248,9 @@ class MainActivity : ComponentActivity() {
     }
 
     override fun onDestroy() {
-        super.onDestroy()
-        val stopOnTaskClear = kotlinx.coroutines.runBlocking {
-            dataStore.getSuspend(StopMusicOnTaskClearKey, false)
-        }
-        if (stopOnTaskClear && playerConnection?.isPlaying?.value == true && isFinishing
-        ) {
-            stopService(Intent(this, MusicService::class.java))
-        }
+        playerConnection?.dispose()
         playerConnection = null
+        super.onDestroy()
     }
 
     /** A push message the system showed itself (app was in the background) opens the app with its data

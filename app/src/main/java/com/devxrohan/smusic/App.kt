@@ -220,9 +220,7 @@ class App : android.app.Application(), ImageLoaderFactory {
             )
         }.onFailure { Timber.w(it, "Could not schedule Pulse background refresh") }
 
-        // Start Explore (list + artwork + pictures) right away so it is ready before the user opens it.
         // YouTube locale / proxy / login-for-browse are configured above; visitorData is awaited inside.
-        com.devxrohan.smusic.utils.ExplorePrefetcher.start(this)
 
         GlobalScope.launch {
             dataStore.data

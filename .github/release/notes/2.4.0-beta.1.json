@@ -1,0 +1,23 @@
+{
+  "subtitle": "SMusic Drop & Playlist Folders",
+  "summary": "**Share music with friends, transfer downloaded songs to a nearby phone, and organize your playlists into folders.**",
+  "new": [
+    {"title": "SMusic Drop", "detail": "Share songs, albums, artists, and playlists through links that expire after 24 hours. Use Library → SMusic Drop to send downloaded tracks and local files to a nearby phone."},
+    {"title": "Playlist folders", "detail": "Group playlists in the Library and shuffle or download a folder's collection from one place."},
+    {"title": "Playlist controls", "detail": "See download progress and pause or resume downloads from the playlist. Choose Shuffle without repeats to avoid songs already played."},
+    {"title": "Debug logs", "detail": "Open Settings → Privacy → Debug logs to review app logs and prepare a GitHub issue with relevant crash details."}
+  ],
+  "improvements": [
+    {"title": "Share links", "detail": "Recent links are cached across app restarts until their original expiry. Shared playlists save to the Library before optional Spotify and YouTube Music updates run."},
+    {"title": "Playback", "detail": "Improved audio-version matching, Refetch, and the playback format badge."}
+  ],
+  "fixes": [
+    {"title": "Queue and sharing", "detail": "Fixed a crash when adding multiple queue tracks to a playlist and repeated prompts after handling a shared link."},
+    {"title": "Liked Songs", "detail": "Older local likes appear under SMusic, and filters stay hidden while the list is empty."},
+    {"title": "Lyrics and Best Part", "detail": "Improved timing after a marked playback segment is skipped."}
+  ],
+  "dependencies": [
+    {"title": "NewPipe Extractor", "detail": "Updated from v0.24.5 to v0.27.1 and improved HTTP response cleanup."},
+    {"title": "InnerTube", "detail": "Keeps the signed-in session and selected channel together for playback and can create a synced playlist with tracks in one request."}
+  ]
+}

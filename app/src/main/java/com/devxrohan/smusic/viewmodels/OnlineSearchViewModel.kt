@@ -16,17 +16,11 @@ import androidx.lifecycle.SavedStateHandle
 import androidx.lifecycle.ViewModel
 import androidx.lifecycle.viewModelScope
 import com.devxrohan.smusic.innertube.YouTube
-import com.devxrohan.smusic.innertube.models.filterExplicit
-import com.devxrohan.smusic.innertube.models.filterVideo
 import com.devxrohan.smusic.innertube.pages.SearchSummaryPage
-import com.devxrohan.smusic.constants.HideAiGeneratedSongsKey
-import com.devxrohan.smusic.constants.HideExplicitKey
-import com.devxrohan.smusic.constants.HideVideoKey
 import com.devxrohan.smusic.models.ItemsPage
+import com.devxrohan.smusic.search.visibleSearchItems
 import com.devxrohan.smusic.utils.dataStore
-import com.devxrohan.smusic.utils.filterCommunityAiSongs
 import com.devxrohan.smusic.utils.getSuspend
-import com.devxrohan.smusic.utils.get
 import com.devxrohan.smusic.utils.reportException
 import dagger.hilt.android.lifecycle.HiltViewModel
 import dagger.hilt.android.qualifiers.ApplicationContext
@@ -45,12 +39,13 @@ constructor(
     val filter = MutableStateFlow<YouTube.SearchFilter?>(null)
     var summaryPage by mutableStateOf<SearchSummaryPage?>(null)
     val viewStateMap = mutableStateMapOf<String, ItemsPage?>()
+    val continuationErrors = mutableStateMapOf<String, Boolean>()
+    private val loadingFilters = mutableSetOf<String>()
 
     init {
         viewModelScope.launch {
             val musicProvider = context.dataStore.getSuspend(com.devxrohan.smusic.constants.MusicProviderKey, "YT")
             filter.collect { filter ->
-                val hideAiSongs = context.dataStore.getSuspend(HideAiGeneratedSongsKey, true)
                 if (filter == null) {
                     if (summaryPage == null) {
                         if (musicProvider == "JIOSAAVN") {
@@ -60,7 +55,7 @@ constructor(
                                         summaries = listOf(
                                             com.devxrohan.smusic.innertube.pages.SearchSummary(
                                                 title = "Songs",
-                                                items = songs.filterCommunityAiSongs(context, hideAiSongs)
+                                                items = songs.visibleSearchItems(context)
                                             )
                                         )
                                     )
@@ -71,10 +66,8 @@ constructor(
                             YouTube
                                 .searchSummary(query)
                                 .onSuccess {
-                                    val filtered = it.filterExplicit(context.dataStore.getSuspend(HideExplicitKey, false))
-                                        .filterVideo(context.dataStore.getSuspend(HideVideoKey, false))
-                                    summaryPage = filtered.copy(summaries = filtered.summaries.mapNotNull { section ->
-                                        val items = section.items.filterCommunityAiSongs(context, hideAiSongs)
+                                    summaryPage = it.copy(summaries = it.summaries.mapNotNull { section ->
+                                        val items = section.items.visibleSearchItems(context)
                                         section.copy(items = items).takeIf { items.isNotEmpty() }
                                     })
                                 }.onFailure {
@@ -88,7 +81,7 @@ constructor(
                             if (filter == YouTube.SearchFilter.FILTER_SONG) {
                                 com.devxrohan.smusic.jiosaavn.JioSaavnApi.searchSongs(query)
                                     .onSuccess { songs ->
-                                        viewStateMap[filter.value] = ItemsPage(songs.filterCommunityAiSongs(context, hideAiSongs), null)
+                                        viewStateMap[filter.value] = ItemsPage(songs.visibleSearchItems(context), null)
                                     }.onFailure {
                                         reportException(it)
                                     }
@@ -103,10 +96,7 @@ constructor(
                                         ItemsPage(
                                             result.items
                                                 .distinctBy { it.id }
-                                                .filterCommunityAiSongs(context, hideAiSongs)
-                                                .filterExplicit(
-                                                    context.dataStore.getSuspend(HideExplicitKey, false)
-                                                ).filterVideo(context.dataStore.getSuspend(HideVideoKey, false)),
+                                                .visibleSearchItems(context),
                                             result.continuation,
                                         )
                                 }.onFailure {
@@ -120,20 +110,26 @@ constructor(
     }
 
     fun loadMore() {
-        val filter = filter.value?.value
+        val filter = filter.value?.value ?: return
+        val viewState = viewStateMap[filter] ?: return
+        val continuation = viewState.continuation ?: return
+        if (!loadingFilters.add(filter)) return
+        continuationErrors.remove(filter)
         viewModelScope.launch {
-            if (filter == null) return@launch
-            val viewState = viewStateMap[filter] ?: return@launch
-            val continuation = viewState.continuation
-            if (continuation != null) {
+            try {
                 val searchResult =
-                    YouTube.searchContinuation(continuation).getOrNull() ?: return@launch
+                    YouTube.searchContinuation(continuation).getOrNull()
+                if (searchResult == null) {
+                    continuationErrors[filter] = true
+                    return@launch
+                }
                 viewStateMap[filter] = ItemsPage(
-                    (viewState.items + searchResult.items
-                        .filterCommunityAiSongs(context, context.dataStore.getSuspend(HideAiGeneratedSongsKey, true)))
+                    (viewState.items + searchResult.items.visibleSearchItems(context))
                         .distinctBy { it.id },
-                    searchResult.continuation
+                    searchResult.continuation?.takeUnless { it == continuation },
                 )
+            } finally {
+                loadingFilters.remove(filter)
             }
         }
     }

@@ -41,6 +41,7 @@ import androidx.compose.material3.HorizontalDivider
 import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
 import androidx.compose.material3.MaterialTheme
+import androidx.compose.material3.TextButton
 import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
@@ -50,12 +51,16 @@ import androidx.compose.runtime.derivedStateOf
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.setValue
 import androidx.compose.runtime.mutableStateOf
+import com.devxrohan.smusic.search.RecordingSearch
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.rememberCoroutineScope
 import androidx.compose.runtime.snapshotFlow
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
+import androidx.compose.ui.layout.ContentScale
+import androidx.compose.ui.text.style.TextOverflow
+import coil.compose.AsyncImage
 import androidx.compose.ui.hapticfeedback.HapticFeedbackType
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.platform.LocalHapticFeedback
@@ -352,13 +357,21 @@ fun OnlineSearchResult(
 
     LaunchedEffect(lazyListState) {
         snapshotFlow {
-            lazyListState.layoutInfo.visibleItemsInfo.any { it.key == "loading" }
-        }.collect { shouldLoadMore ->
-            if (!shouldLoadMore) return@collect
-            viewModel.loadMore()
+            val key = searchFilter?.value
+            val markerVisible = lazyListState.layoutInfo.visibleItemsInfo.any { it.key == "loading" }
+            key?.takeIf { markerVisible && viewModel.continuationErrors[it] != true }
+                ?.let { viewModel.viewStateMap[it]?.continuation }
+        }.collect { continuation ->
+            if (continuation != null) viewModel.loadMore()
         }
     }
 
+    val summaryTracks = remember(searchSummary) {
+        searchSummary?.summaries.orEmpty().flatMap { it.items }.filterIsInstance<SongItem>().distinctBy { it.id }
+    }
+    val bestMatch = remember(viewModel.query, summaryTracks) {
+        RecordingSearch.bestMatch(viewModel.query, summaryTracks)
+    }
     val ytItemContent: @Composable LazyItemScope.(YTItem) -> Unit = { item: YTItem ->
         val longClick = {
             haptic.performHapticFeedback(HapticFeedbackType.LongPress)
@@ -393,56 +406,79 @@ fun OnlineSearchResult(
                 }
             }
         }
-        YouTubeListItem(
-            item = item,
-            isActive =
+        val openResult: () -> Unit = {
             when (item) {
-                is SongItem -> mediaMetadata?.id == item.id
-                is AlbumItem -> mediaMetadata?.album?.id == item.id
-                else -> false
-            },
-            isPlaying = isPlaying,
-            trailingContent = {
-                IconButton(
-                    onClick = longClick,
-                ) {
-                    Icon(
-                        painter = painterResource(R.drawable.more_vert),
-                        contentDescription = null,
+                is SongItem -> {
+                    if (item.id == mediaMetadata?.id) {
+                        playerConnection.player.togglePlayPause()
+                    } else {
+                        playerConnection.playQueue(
+                            YouTubeQueue(
+                                WatchEndpoint(videoId = item.id),
+                                item.toMediaMetadata().let { metadata ->
+                                if (searchFilter == FILTER_VIDEO && metadata.musicVideoType == null)
+                                    metadata.copy(musicVideoType = "MUSIC_VIDEO_TYPE_OMV")
+                                else metadata
+                            }
+                        )
                     )
                 }
-            },
-            modifier =
-            Modifier
-                .combinedClickable(
-                    onClick = {
-                        when (item) {
-                            is SongItem -> {
-                                if (item.id == mediaMetadata?.id) {
-                                    playerConnection.player.togglePlayPause()
-                                } else {
-                                    playerConnection.playQueue(
-                                        YouTubeQueue(
-                                            WatchEndpoint(videoId = item.id),
-                                            item.toMediaMetadata().let { metadata ->
-                                                if (searchFilter == FILTER_VIDEO && metadata.musicVideoType == null)
-                                                    metadata.copy(musicVideoType = "MUSIC_VIDEO_TYPE_OMV")
-                                                else metadata
-                                            }
-                                        )
-                                    )
-                                }
-                            }
+            }
 
-                            is AlbumItem -> navController.navigate("album/${item.id}")
-                            is ArtistItem -> navController.navigate("artist/${item.id}")
-                            is PlaylistItem -> navController.navigate("online_playlist/${item.id}")
-                        }
-                    },
-                    onLongClick = longClick,
-                )
-                .animateItem(),
-        )
+            is AlbumItem -> navController.navigate("album/${item.id}")
+            is ArtistItem -> navController.navigate("artist/${item.id}")
+            is PlaylistItem -> navController.navigate("online_playlist/${item.id}")
+        }
+    }
+        if (searchFilter == null && item is SongItem && item.id == bestMatch?.id) {
+            Row(
+                Modifier.fillMaxWidth().combinedClickable(onClick = openResult, onLongClick = longClick).padding(12.dp),
+                verticalAlignment = Alignment.CenterVertically,
+            ) {
+                AsyncImage(item.thumbnail, null, Modifier.size(72.dp).clip(MaterialTheme.shapes.medium),
+                    contentScale = ContentScale.Crop)
+                Spacer(Modifier.width(12.dp))
+                Column(Modifier.weight(1f)) {
+                    Text(item.title, style = MaterialTheme.typography.titleMedium,
+                        color = MaterialTheme.colorScheme.onSecondaryContainer, maxLines = 2, overflow = TextOverflow.Ellipsis)
+                    Text(item.artists.joinToString { it.name }, style = MaterialTheme.typography.bodyMedium,
+                        color = MaterialTheme.colorScheme.onSecondaryContainer, maxLines = 1, overflow = TextOverflow.Ellipsis)
+                }
+                val playing = isPlaying && mediaMetadata?.id == item.id
+                androidx.compose.material3.FilledIconButton(onClick = openResult) {
+                    Icon(painterResource(if (playing) R.drawable.pause else R.drawable.play),
+                        contentDescription = if (playing) "Pause" else "Play")
+                }
+            }
+        } else {
+            YouTubeListItem(
+                item = item,
+                isActive =
+                when (item) {
+                    is SongItem -> mediaMetadata?.id == item.id
+                    is AlbumItem -> mediaMetadata?.album?.id == item.id
+                    else -> false
+                },
+                isPlaying = isPlaying,
+                trailingContent = {
+                    IconButton(
+                        onClick = longClick,
+                    ) {
+                        Icon(
+                            painter = painterResource(R.drawable.more_vert),
+                            contentDescription = null,
+                        )
+                    }
+                },
+                modifier =
+                Modifier
+                    .combinedClickable(
+                        onClick = openResult,
+                        onLongClick = longClick,
+                    )
+                    .animateItem(),
+            )
+        }
     }
 
     LazyColumn(
@@ -452,7 +488,22 @@ fun OnlineSearchResult(
             .asPaddingValues(),
     ) {
         if (searchFilter == null) {
+            val shown = mutableSetOf<String>()
+            if (bestMatch != null) {
+                shown += bestMatch.id
+                item(key = "best_match", contentType = "top_track") {
+                    Surface(
+                        modifier = Modifier.padding(horizontal = 16.dp, vertical = 8.dp).fillMaxWidth(),
+                        shape = MaterialTheme.shapes.extraLarge,
+                        color = MaterialTheme.colorScheme.secondaryContainer,
+                    ) {
+                        ytItemContent(bestMatch)
+                    }
+                }
+            }
             searchSummary?.summaries?.forEachIndexed { index, summary ->
+                val rows = summary.items.filter { shown.add(it.id) }
+                if (rows.isEmpty()) return@forEachIndexed
                 if (index > 0) {
                     item(key = "divider_$index") {
                         HorizontalDivider(
@@ -486,8 +537,8 @@ fun OnlineSearchResult(
                 }
 
                 items(
-                    items = summary.items,
-                    key = { "${summary.title}/${it.id}/${summary.items.indexOf(it)}" },
+                    items = rows,
+                    key = { "summary_${it.id}" },
                     itemContent = ytItemContent,
                 )
 
@@ -511,7 +562,12 @@ fun OnlineSearchResult(
                 itemContent = ytItemContent,
             )
 
-            if (itemsPage?.continuation != null) {
+            if (itemsPage?.continuation != null &&
+                searchFilter?.value?.let { viewModel.continuationErrors[it] } == true) {
+                item(key = "retry_load_more") {
+                    TextButton(onClick = viewModel::loadMore) { Text("Retry loading results") }
+                }
+            } else if (itemsPage?.continuation != null) {
                 item(key = "loading") {
                     ShimmerHost {
                         repeat(3) {
@@ -521,7 +577,7 @@ fun OnlineSearchResult(
                 }
             }
 
-            if (itemsPage?.items?.isEmpty() == true) {
+            if (itemsPage?.items?.isEmpty() == true && itemsPage?.continuation == null) {
                 item {
                     EmptyPlaceholder(
                         icon = R.drawable.search,

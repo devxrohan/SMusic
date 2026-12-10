@@ -8,35 +8,31 @@
 package com.devxrohan.smusic.viewmodels
 
 import android.content.Context
+import android.os.SystemClock
 import androidx.lifecycle.ViewModel
 import androidx.lifecycle.viewModelScope
 import com.devxrohan.smusic.innertube.YouTube
 import com.devxrohan.smusic.innertube.models.SearchSuggestions
 import com.devxrohan.smusic.innertube.models.YTItem
-import com.devxrohan.smusic.innertube.models.filterExplicit
-import com.devxrohan.smusic.innertube.models.filterVideo
-import com.devxrohan.smusic.constants.HideAiGeneratedSongsKey
-import com.devxrohan.smusic.constants.HideExplicitKey
-import com.devxrohan.smusic.constants.HideVideoKey
 import com.devxrohan.smusic.db.MusicDatabase
 import com.devxrohan.smusic.db.entities.SearchHistory
 import com.devxrohan.smusic.db.migrateSearchHistoryToLocalOnly
 import com.devxrohan.smusic.utils.dataStore
-import com.devxrohan.smusic.utils.filterCommunityAiSongs
-import com.devxrohan.smusic.utils.getSuspend
 import com.devxrohan.smusic.utils.get
+import com.devxrohan.smusic.search.visibleSearchItems
 import dagger.hilt.android.lifecycle.HiltViewModel
 import dagger.hilt.android.qualifiers.ApplicationContext
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.ExperimentalCoroutinesApi
+import kotlinx.coroutines.delay
 import kotlinx.coroutines.flow.map
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.asStateFlow
 import kotlinx.coroutines.flow.flatMapLatest
 import kotlinx.coroutines.flow.distinctUntilChanged
-import kotlinx.coroutines.flow.flow
-import kotlinx.coroutines.flow.flowOf
+import kotlinx.coroutines.flow.collectLatest
 import kotlinx.coroutines.flow.first
+import kotlinx.coroutines.flow.update
 import kotlinx.coroutines.launch
 import javax.inject.Inject
 
@@ -51,6 +47,7 @@ constructor(
     val query = MutableStateFlow("")
     private val _viewState = MutableStateFlow(SearchSuggestionViewState())
     val viewState = _viewState.asStateFlow()
+    private val suggestionCache = LinkedHashMap<String, Pair<Long, SearchSuggestions>>(32, 0.75f, true)
 
     init {
         // Recent searches are local only (Room), the same in guest and account mode.
@@ -69,38 +66,39 @@ constructor(
                 }
                 .distinctUntilChanged()
                 .collect { history ->
-                    _viewState.value = _viewState.value.copy(history = history)
+                    _viewState.update { it.copy(history = history) }
                 }
         }
 
         // Suggestions flow: fetches from network independently
         viewModelScope.launch {
             query
-                .flatMapLatest { query ->
-                    if (query.isEmpty()) {
-                        flowOf<SearchSuggestions?>(null)
-                    } else {
-                        flow<SearchSuggestions?> {
-                            emit(null) // clear stale suggestions immediately
-                            emit(YouTube.searchSuggestions(query).getOrNull())
-                        }
+                .map(String::trim)
+                .distinctUntilChanged()
+                .collectLatest { text ->
+                    val result = if (text.isEmpty()) null else suggestionsFor(text)
+                    val items = result?.recommendedItems?.visibleSearchItems(context, allowAiLookup = false).orEmpty()
+                    if (query.value.trim() != text) return@collectLatest
+                    _viewState.update { state ->
+                        state.copy(
+                            suggestions = result?.queries.orEmpty().filter { suggestion ->
+                                state.history.none { it.query.equals(suggestion, ignoreCase = true) }
+                            },
+                            items = items,
+                        )
                     }
-                }.collect { result ->
-                    val history = _viewState.value.history
-                    _viewState.value = _viewState.value.copy(
-                        suggestions = result
-                            ?.queries
-                            ?.filter { s -> history.none { it.query == s } }
-                            .orEmpty(),
-                        items = result
-                            ?.recommendedItems
-                            ?.filterCommunityAiSongs(context, context.dataStore.getSuspend(HideAiGeneratedSongsKey, true), allowLookup = false)
-                            ?.filterExplicit(context.dataStore.getSuspend(HideExplicitKey, false))
-                            ?.filterVideo(context.dataStore.getSuspend(HideVideoKey, false))
-                            .orEmpty(),
-                    )
                 }
         }
+    }
+
+    private suspend fun suggestionsFor(query: String): SearchSuggestions? {
+        suggestionCache[query]?.takeIf { SystemClock.elapsedRealtime() - it.first < 120_000 }
+            ?.let { return it.second }
+        delay(300)
+        val suggestions = YouTube.searchSuggestions(query).getOrNull() ?: return null
+        suggestionCache[query] = SystemClock.elapsedRealtime() to suggestions
+        if (suggestionCache.size > 32) suggestionCache.remove(suggestionCache.keys.first())
+        return suggestions
     }
 
     /** The list is a live Room flow, so there is nothing to refresh when the screen comes back. */

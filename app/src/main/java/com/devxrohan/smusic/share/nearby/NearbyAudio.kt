@@ -30,6 +30,8 @@ import kotlinx.coroutines.suspendCancellableCoroutine
 import kotlinx.coroutines.withContext
 import kotlin.coroutines.resume
 
+internal const val NEARBY_MEDIA_FOLDER = "SMusic/Nearby"
+
 internal data class NearbyAudioInfo(val name: String, val size: Long, val trackCount: Int = 0)
 internal data class PreparedNearbyAudio(val file: File?, val info: NearbyAudioInfo, val sourceUri: Uri? = null) {
     fun openDescriptor(context: Context): ParcelFileDescriptor =
@@ -164,7 +166,7 @@ internal class NearbyAudio(private val context: Context, private val downloads: 
             fun insert(collection: Uri, target: String) = resolver.insert(collection, ContentValues().apply {
                 put(MediaStore.MediaColumns.DISPLAY_NAME, fileName)
                 put(MediaStore.MediaColumns.MIME_TYPE, mime)
-                put(MediaStore.MediaColumns.RELATIVE_PATH, "$target/SMusic/Nearby")
+                put(MediaStore.MediaColumns.RELATIVE_PATH, "$target/$NEARBY_MEDIA_FOLDER")
                 put(MediaStore.MediaColumns.IS_PENDING, 1)
             })
             val audioUri = if (format != null) {
@@ -191,7 +193,7 @@ internal class NearbyAudio(private val context: Context, private val downloads: 
             }
         }
         @Suppress("DEPRECATION")
-        val folder = File(Environment.getExternalStoragePublicDirectory(directory), "SMusic/Nearby")
+        val folder = File(Environment.getExternalStoragePublicDirectory(directory), NEARBY_MEDIA_FOLDER)
         check(folder.isDirectory || folder.mkdirs())
         val staging = File.createTempFile("nearby-", ".part", folder)
         val destination = File(folder, fileName).takeUnless(File::exists)

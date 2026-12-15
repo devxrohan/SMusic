@@ -218,7 +218,7 @@ internal fun NearbyShareScreen(
                         artwork = receipt.offer.item.artwork,
                         title = receipt.offer.item.title,
                         detail = when {
-                            receipt.file?.playableAudio == true -> "Play offline"
+                            receipt.file?.playableAudio == true -> "Saved to Local songs · Play offline"
                             receipt.file != null -> "Saved to Downloads/SMusic/Nearby"
                             receipt.offlineTracks.isNotEmpty() -> "Save offline playlist · ${receipt.offlineTracks.size} songs"
                             receipt.offer.item.link != null -> "Open in SMusic"

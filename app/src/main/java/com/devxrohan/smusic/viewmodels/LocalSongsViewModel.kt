@@ -5,12 +5,14 @@ import android.content.ContentUris
 import android.database.ContentObserver
 import android.net.Uri
 import android.os.Build
+import android.os.Environment
 import android.os.Handler
 import android.os.Looper
 import android.provider.MediaStore
 import androidx.lifecycle.AndroidViewModel
 import androidx.lifecycle.viewModelScope
 import com.devxrohan.smusic.models.LocalSong
+import com.devxrohan.smusic.share.nearby.NEARBY_MEDIA_FOLDER
 import dagger.hilt.android.lifecycle.HiltViewModel
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.Job
@@ -78,7 +80,13 @@ class LocalSongsViewModel @Inject constructor(
     val sortAscending: StateFlow<Boolean> = _sortAscending.asStateFlow()
 
     private val mainHandler = Handler(Looper.getMainLooper())
-    private val reloadRunnable = Runnable { loadSongs() }
+    private val reloadRunnable = Runnable {
+        viewModelScope.launch {
+            loadJob?.join()
+            loadSongs()
+        }
+    }
+    private val nearbyDownloads = NearbyLocalSongs(application)
 
     // MediaStore fires a burst of change events while it scans; reload once the burst is over.
     private val contentObserver = object : ContentObserver(mainHandler) {
@@ -99,6 +107,14 @@ class LocalSongsViewModel @Inject constructor(
             true,
             contentObserver
         )
+        // Audio-only containers may be indexed under Downloads.
+        if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.Q) {
+            application.contentResolver.registerContentObserver(
+                MediaStore.Downloads.getContentUri(MediaStore.VOLUME_EXTERNAL_PRIMARY),
+                true,
+                contentObserver,
+            )
+        }
     }
 
     fun loadSongs() {
@@ -128,20 +144,31 @@ class LocalSongsViewModel @Inject constructor(
                 pathColumn,
             )
 
-            // Like Namida: every real audio file of 30 s or more, not only files flagged
-            // IS_MUSIC (songs downloaded by other apps are often not flagged), but without
-            // ringtones, notification sounds and alarms.
-            val selection = "${MediaStore.Audio.Media.DURATION} >= 30000 AND " +
-                "${MediaStore.Audio.Media.IS_RINGTONE} = 0 AND " +
-                "${MediaStore.Audio.Media.IS_NOTIFICATION} = 0 AND " +
-                "${MediaStore.Audio.Media.IS_ALARM} = 0"
+            // Keep the duration filter for the device library, but include explicit Nearby imports.
+            val nearbyMusicPath = "${Environment.DIRECTORY_MUSIC}/$NEARBY_MEDIA_FOLDER/"
+            val nearbySelection: String
+            val nearbySelectionArg: String
+            if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.Q) {
+                nearbySelection = "$pathColumn = ?"
+                nearbySelectionArg = nearbyMusicPath
+            } else {
+                nearbySelection = "$pathColumn LIKE ?"
+                nearbySelectionArg = "%/$nearbyMusicPath%"
+            }
+            val selection = """
+                ((${MediaStore.Audio.Media.DURATION} >= 30000)
+                    AND ${MediaStore.Audio.Media.IS_RINGTONE} = 0
+                    AND ${MediaStore.Audio.Media.IS_NOTIFICATION} = 0
+                    AND ${MediaStore.Audio.Media.IS_ALARM} = 0)
+                OR ($nearbySelection)
+            """.trimIndent()
 
             try {
                 context.contentResolver.query(
                     collection,
                     projection,
                     selection,
-                    null,
+                    arrayOf(nearbySelectionArg),
                     "${MediaStore.Audio.Media.TITLE} COLLATE NOCASE ASC"
                 )?.use { cursor ->
                     val idCol = cursor.getColumnIndexOrThrow(MediaStore.Audio.Media._ID)
@@ -193,6 +220,9 @@ class LocalSongsViewModel @Inject constructor(
                 e.printStackTrace()
             }
 
+            if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.Q) {
+                songList += nearbyDownloads.load(songList.mapTo(mutableSetOf()) { it.id })
+            }
             cachedSongs = songList
             if (songList != _songs.value) {
                 _songs.value = songList

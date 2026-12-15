@@ -49,7 +49,8 @@ sealed class Screens(
     )
 
     companion object {
-        val MainScreens = listOf(Home, Search, Explore, Library)
+        val BottomNavigation by lazy { listOf(Home, Search, Library, Settings) }
+        val MainScreens by lazy { listOf(Home, Search, Explore, Library) }
 
         /** Builds the concrete Search destination from a user query. */
         fun SearchRoute(query: String = ""): String =

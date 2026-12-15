@@ -24,6 +24,7 @@ val ShowGalaxySliderKey = booleanPreferencesKey("showGalaxySlider")
 val GridItemsSizeKey = stringPreferencesKey("gridItemSize")
 val SliderStyleKey = stringPreferencesKey("sliderStyle")
 val PlayerScreenStyleKey = stringPreferencesKey("playerScreenStyle")
+val FullscreenPlayerKey = booleanPreferencesKey("fullscreenPlayer")
 val LyricsScreenStyleKey = stringPreferencesKey("lyricsScreenStyle")
 val HideVideoKey = booleanPreferencesKey("hideVideo")
 
@@ -119,6 +120,7 @@ val YtmSyncKey = booleanPreferencesKey("ytmSync")
 val AudioQualityKey = stringPreferencesKey("audioQuality")
 val WifiAudioQualityKey = stringPreferencesKey("wifiAudioQuality")
 val MobileAudioQualityKey = stringPreferencesKey("mobileAudioQuality")
+
 val SpotifyCanvasKey = booleanPreferencesKey("animatedArtwork")
 // Independent quality preference for offline downloads; does not alter streaming quality.
 val DownloadQualityKey = stringPreferencesKey("downloadQuality")

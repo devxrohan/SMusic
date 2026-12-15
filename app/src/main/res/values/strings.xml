@@ -100,6 +100,8 @@
 
     <!-- Button -->
     <string name="retry">Retry</string>
+    <string name="search_load_failed">Couldn’t load search results.</string>
+    <string name="search_load_more_failed">Couldn’t load more results.</string>
     <string name="radio">Radio</string>
     <string name="shuffle">Shuffle</string>
     <string name="reset">Reset</string>
@@ -1589,4 +1591,6 @@
     <string name="song_lyrics_timing">Sync this song</string>
     <string name="playlist_add_to_folder">Add to folder</string>
     <string name="playlist_remove_from_folder">Remove from folder</string>
+    <string name="fullscreen_player">Fullscreen player</string>
+    <string name="fullscreen_player_description">Hide the status bar while the player is open.</string>
 </resources>

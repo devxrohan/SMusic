@@ -110,6 +110,7 @@ fun PlayerSettings(
             PlayerScreenStyleKey,
             defaultValue = PlayerScreenStyle.CLASSIC,
         )
+    val (fullscreenPlayer, onFullscreenPlayerChange) = rememberPreference(FullscreenPlayerKey, false)
     val (colourfullPlayerColor, onColourfullPlayerColorChange) = rememberPreference(
         ColourfullPlayerColorKey,
         defaultValue = 0xFF4CAF50.toInt()
@@ -422,6 +423,16 @@ fun PlayerSettings(
                                         PlayerScreenStyle.IOS_STYLED -> "IOS Styled"
                                     }
                                 },
+                            )
+                        },
+
+                        {
+                            SwitchPreference(
+                                title = { Text(stringResource(R.string.fullscreen_player)) },
+                                description = stringResource(R.string.fullscreen_player_description),
+                                icon = { Icon(painterResource(R.drawable.fullscreen), null) },
+                                checked = fullscreenPlayer,
+                                onCheckedChange = onFullscreenPlayerChange,
                             )
                         },
 

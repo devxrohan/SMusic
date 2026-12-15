@@ -91,6 +91,7 @@ import androidx.core.net.toUri
 import androidx.core.util.Consumer
 import com.devxrohan.smusic.utils.ExternalPlayerUtil
 import androidx.core.view.WindowCompat
+import androidx.core.view.WindowInsetsCompat
 import androidx.lifecycle.Lifecycle
 import androidx.lifecycle.LifecycleEventObserver
 import androidx.lifecycle.lifecycleScope
@@ -103,6 +104,7 @@ import com.devxrohan.smusic.innertube.models.SongItem
 import com.devxrohan.smusic.innertube.models.WatchEndpoint
 import com.devxrohan.smusic.constants.AppBarHeight
 import com.devxrohan.smusic.constants.DarkModeKey
+import com.devxrohan.smusic.constants.FullscreenPlayerKey
 import com.devxrohan.smusic.constants.DisableScreenshotKey
 import com.devxrohan.smusic.constants.DockedContentGap
 import com.devxrohan.smusic.constants.DockedNavBarSurfaceHeight
@@ -612,9 +614,7 @@ class MainActivity : ComponentActivity() {
                             }
                             val previousTopLevelRoute = rememberSaveable { mutableStateOf(Screens.Home.route) }
 
-                            val navigationItems = remember {
-                                listOf(Screens.Home, Screens.Search, Screens.Library, Screens.Settings)
-                            }
+                            val navigationItems = Screens.BottomNavigation
                             fun topLevelRouteIndex(route: String?): Int {
                                 if (route == null) return -1
                                 val normalized = if (route.startsWith("search/")) Screens.Search.route else route
@@ -720,6 +720,7 @@ class MainActivity : ComponentActivity() {
                             val miniPlayerAllowed = currentDestinationRoute != null &&
                                 !isAuthScreen && currentDestinationRoute != "youtube_login"
 
+                            val fullscreenPlayer by rememberPreference(FullscreenPlayerKey, false)
                             val playerBottomSheetState =
                                 rememberBottomSheetState(
                                     dismissedBound = 0.dp,
@@ -729,6 +730,17 @@ class MainActivity : ComponentActivity() {
                                     collapsedBound = bottomInset + navBarReservedHeight + MiniPlayerHeight,
                                     expandedBound = maxHeight,
                                 )
+
+                            val hidePlayerStatusBar =
+                                fullscreenPlayer && miniPlayerAllowed && playerBottomSheetState.isExpandedOrExpanding
+                            DisposableEffect(hidePlayerStatusBar) {
+                                val statusBars = WindowInsetsCompat.Type.statusBars()
+                                val controller = WindowCompat.getInsetsController(window, window.decorView)
+                                if (hidePlayerStatusBar) controller.hide(statusBars)
+                                onDispose {
+                                    if (hidePlayerStatusBar) controller.show(statusBars)
+                                }
+                            }
 
                             // Top-level navigation is normally visible, but when a mini player
                             // is showing it must stay visible on every route as well.
@@ -1448,7 +1460,6 @@ class MainActivity : ComponentActivity() {
                                             scrollBehavior = if (isTopLevelRoute(navBackStackEntry?.destination?.route)
                                             ) searchBarScrollBehavior else topAppBarScrollBehavior,
                                             latestVersionName = latestVersionName,
-                                            playerBottomSheetState = playerBottomSheetState,
                                             onboardingLoginReady = { onboardingLoginDestinationReady = true },
                                             onSearchClick = {
                                                 navController.navigate(Screens.SearchRoute()) {

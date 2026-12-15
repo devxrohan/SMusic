@@ -45,9 +45,6 @@ import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material3.ExperimentalMaterial3Api
 import androidx.compose.material3.Icon
 import androidx.compose.material3.MaterialTheme
-import androidx.compose.material3.pulltorefresh.PullToRefreshDefaults
-import androidx.compose.material3.pulltorefresh.pullToRefresh
-import androidx.compose.material3.pulltorefresh.rememberPullToRefreshState
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.collectAsState
 import androidx.compose.runtime.getValue
@@ -79,6 +76,7 @@ import com.devxrohan.smusic.innertube.models.SongItem
 import com.devxrohan.smusic.innertube.models.WatchEndpoint
 import com.devxrohan.smusic.innertube.models.YTItem
 import com.devxrohan.smusic.LocalDatabase
+import com.devxrohan.smusic.ui.component.RefreshableBox
 import com.devxrohan.smusic.LocalPlayerAwareWindowInsets
 import com.devxrohan.smusic.LocalPlayerConnection
 import com.devxrohan.smusic.R
@@ -210,7 +208,6 @@ fun HomeScreen(
 
     val isLoading: Boolean by viewModel.isLoading.collectAsState()
     val isRefreshing by viewModel.isRefreshing.collectAsState()
-    val pullRefreshState = rememberPullToRefreshState()
 
     val quickPicksLazyGridState = rememberLazyGridState()
     val forgottenFavoritesLazyGridState = rememberLazyGridState()
@@ -402,22 +399,17 @@ fun HomeScreen(
         com.devxrohan.smusic.ui.component.LocalHomeTextColor provides homeTextColor,
         androidx.compose.material3.LocalContentColor provides homeTextColor,
     ) {
-    Box(modifier = Modifier.fillMaxSize().themeGlow()) {
-
-        // Content
+    RefreshableBox(
+        modifier = Modifier.fillMaxSize().themeGlow(),
+        isRefreshing = isRefreshing && layoutOverride == null,
+        enabled = layoutOverride == null,
+        onRefresh = {
+            viewModel.refresh()
+            viewModel.refreshArtworkTheme()
+        },
+    ) {
         BoxWithConstraints(
-            modifier = Modifier
-                .fillMaxSize()
-                .pullToRefresh(
-                    state = pullRefreshState,
-                    isRefreshing = isRefreshing,
-                    onRefresh = {
-                        if (layoutOverride == null) {
-                            viewModel.refresh()
-                            viewModel.refreshArtworkTheme()
-                        }
-                    }
-                ),
+            modifier = Modifier.fillMaxSize(),
             contentAlignment = Alignment.TopStart
         ) {
             val horizontalLazyGridItemWidthFactor = if (maxWidth * 0.475f >= 320.dp) 0.475f else 0.9f
@@ -953,15 +945,6 @@ fun HomeScreen(
 
             }
 
-            PullToRefreshDefaults.LoadingIndicator(
-                isRefreshing = isRefreshing,
-                state = pullRefreshState,
-                containerColor = MaterialTheme.colorScheme.primaryContainer,
-                color = MaterialTheme.colorScheme.onPrimaryContainer,
-                modifier = Modifier
-                    .align(Alignment.TopCenter)
-                    .padding(LocalPlayerAwareWindowInsets.current.asPaddingValues()),
-            )
         }
     }
     }

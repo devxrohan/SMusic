@@ -43,7 +43,6 @@ import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
 import androidx.compose.material3.TopAppBarScrollBehavior
-import androidx.compose.material3.pulltorefresh.PullToRefreshDefaults
 import androidx.compose.material3.pulltorefresh.pullToRefresh
 import androidx.compose.material3.pulltorefresh.rememberPullToRefreshState
 import androidx.compose.runtime.Composable
@@ -72,6 +71,7 @@ import androidx.navigation.NavController
 import androidx.navigation.compose.currentBackStackEntryAsState
 import com.devxrohan.smusic.innertube.utils.parseCookieString
 import com.devxrohan.smusic.LocalPlayerAwareWindowInsets
+import com.devxrohan.smusic.ui.component.RefreshIndicator
 import com.devxrohan.smusic.LocalDownloadUtil
 import com.devxrohan.smusic.LocalPlayerConnection
 import com.devxrohan.smusic.R
@@ -555,12 +555,9 @@ fun LibraryPlaylistsScreen(
                     }
                 }
 
-                PullToRefreshDefaults.Indicator(
+                RefreshIndicator(
                     isRefreshing = isRefreshing || spotifyRefreshing,
                     state = pullRefreshState,
-                    modifier = Modifier
-                        .align(Alignment.TopCenter)
-                        .padding(LocalPlayerAwareWindowInsets.current.asPaddingValues()),
                 )
 
                 // Stacked actions: AI is a small secondary action above

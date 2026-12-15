@@ -178,7 +178,10 @@ class HomeViewModel @Inject constructor(
         // ---------- 1. Start every network request immediately (they all run in parallel) ----------
         // Only the first feed pages are awaited; the rest is loaded in the background (see below).
         val homeD = if (isJio) null else async(Dispatchers.IO) {
-            withTimeoutOrNull(9_000) { YouTube.home(maxContinuations = 1).onFailure { reportException(it) }.getOrNull() }
+            withTimeoutOrNull(9_000) {
+                com.devxrohan.smusic.utils.MusicPageRequests.home(force = !progressive)
+                    .onFailure { reportException(it) }.getOrNull()
+            }
         }
         val exploreD = if (isJio) null else async(Dispatchers.IO) {
             withTimeoutOrNull(9_000) { YouTube.explore().onFailure { reportException(it) }.getOrNull() }
@@ -458,7 +461,8 @@ class HomeViewModel @Inject constructor(
                 var late = withTimeoutOrNull(7_000) { homeD?.await() }
                 if (late == null && alive()) {
                     late = withTimeoutOrNull(7_000) {
-                        YouTube.home(maxContinuations = 1).onFailure { reportException(it) }.getOrNull()
+                        com.devxrohan.smusic.utils.MusicPageRequests.home()
+                            .onFailure { reportException(it) }.getOrNull()
                     }
                 }
                 if (late != null && alive()) {

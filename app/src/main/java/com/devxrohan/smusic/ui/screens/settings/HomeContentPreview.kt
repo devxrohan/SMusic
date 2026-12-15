@@ -53,7 +53,7 @@ internal fun HomeContentPreview(values: Map<String, JsonElement>, navController:
             val navScale by com.devxrohan.smusic.utils.rememberPreference(com.devxrohan.smusic.constants.NavBarScaleKey, 1.11f)
             com.devxrohan.smusic.ui.component.SMusicBottomNav(
                 modifier = Modifier.fillMaxWidth(), scale = navScale,
-                items = listOf(com.devxrohan.smusic.ui.screens.Screens.Home, com.devxrohan.smusic.ui.screens.Screens.Search, com.devxrohan.smusic.ui.screens.Screens.Library, com.devxrohan.smusic.ui.screens.Screens.Settings).map {
+                items = com.devxrohan.smusic.ui.screens.Screens.BottomNavigation.map {
                     com.devxrohan.smusic.ui.component.CurvedBottomNavigationItem(it.iconIdActive, it.iconIdInactive, it.titleId)
                 }, selectedIndex = 0, onItemSelected = {}, showLabels = !hideLabels, style = navStyle,
             )

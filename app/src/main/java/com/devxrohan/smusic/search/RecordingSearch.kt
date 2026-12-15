@@ -52,28 +52,45 @@ internal object RecordingSearch {
         baseTitle(track.title).takeIf(String::isNotBlank) == baseTitle(candidate.title)
 
     fun bestMatch(query: String, tracks: List<SongItem>): SongItem? {
-        val normalizedQuery = MusicVersionMatch.normalized(query)
-        return tracks.distinctBy { it.id }.mapNotNull { track ->
+        return rankMatches(query, tracks).firstOrNull()
+    }
+
+    fun rankMatches(query: String, tracks: List<SongItem>): List<SongItem> {
+        val normalizedQuery = MusicVersionMatch.losslessTitle(query)
+        if (normalizedQuery.isEmpty()) return emptyList()
+        return tracks.mapNotNull { track ->
             val title = MusicVersionMatch.losslessTitle(track.title)
             val base = baseTitle(track.title)
             if (base.isBlank()) return@mapNotNull null
-            val artist = track.artists.firstOrNull()?.name?.let(::artistKey).orEmpty()
-            val withoutArtist = if (artist.isBlank()) normalizedQuery
-                else " $normalizedQuery ".replace(" $artist ", " ").trim()
-            val hasArtist = withoutArtist != normalizedQuery
-            val requested = versionFlags(withoutArtist.removePrefix(base))
             val actual = versionFlags(title.removePrefix(base))
-            val score = when {
-                withoutArtist == title -> 120
-                !withoutArtist.startsWith("$base ") && withoutArtist != base -> return@mapNotNull null
-                requested.isNotEmpty() && actual != requested -> return@mapNotNull null
-                withoutArtist == base && actual.isEmpty() -> 115
-                requested.isNotEmpty() && (hasArtist || versionWords.replace(
-                    withoutArtist.removePrefix(base), "").trim().isBlank()) -> 105
-                else -> return@mapNotNull null
-            }
-            track to (score + (if (hasArtist) 25 else 0) + (if (track.album != null) 4 else 0))
-        }.maxByOrNull { it.second }?.first
+            val artists = track.artists.map { artistKey(it.name) }.filter(String::isNotBlank)
+            val credits = (artists + artists.joinToString(" ")).distinct().filter(String::isNotBlank)
+            val titleScore = scoreTitle(normalizedQuery, title, base, actual)
+            val artistScore = credits.mapNotNull { artist ->
+                val withoutArtist = when {
+                    normalizedQuery.startsWith("$artist ") -> normalizedQuery.removePrefix("$artist ")
+                    normalizedQuery.endsWith(" $artist") -> normalizedQuery.removeSuffix(" $artist")
+                    // Accept "title artist slowed" while keeping the version words in the query.
+                    normalizedQuery.startsWith("$base $artist ") ->
+                        base + normalizedQuery.removePrefix("$base $artist")
+                    else -> return@mapNotNull null
+                }
+                scoreTitle(withoutArtist, title, base, actual)?.plus(40)
+            }.maxOrNull()
+            val score = maxOf(titleScore ?: 0, artistScore ?: 0)
+            if (score == 0) null else track to (score + if (track.album != null) 4 else 0)
+        }.sortedByDescending { it.second }.map { it.first }.distinctBy { it.id }
+    }
+
+    private fun scoreTitle(query: String, title: String, base: String, actual: Set<String>): Int? {
+        if (query == title) return 120
+        if (!query.startsWith("$base ")) return null
+        val qualifier = query.removePrefix("$base ")
+        val requested = versionFlags(qualifier)
+        return 105.takeIf {
+            requested.isNotEmpty() && requested == actual &&
+                versionWords.replace(qualifier, "").trim().isEmpty()
+        }
     }
 
     fun versionTitle(track: MediaMetadata): String =

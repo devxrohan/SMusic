@@ -41,7 +41,6 @@ import androidx.compose.material3.HorizontalDivider
 import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
 import androidx.compose.material3.MaterialTheme
-import androidx.compose.material3.TextButton
 import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
@@ -126,6 +125,7 @@ fun OnlineSearchResult(
 
     val searchFilter by viewModel.filter.collectAsState()
     val searchSummary = viewModel.summaryPage
+    val firstPageFailed = viewModel.firstPageErrors[searchFilter?.value.orEmpty()] == true
     val itemsPage by remember(searchFilter) {
         derivedStateOf {
             searchFilter?.value?.let {
@@ -360,7 +360,7 @@ fun OnlineSearchResult(
             val key = searchFilter?.value
             val markerVisible = lazyListState.layoutInfo.visibleItemsInfo.any { it.key == "loading" }
             key?.takeIf { markerVisible && viewModel.continuationErrors[it] != true }
-                ?.let { viewModel.viewStateMap[it]?.continuation }
+                ?.let { filter -> viewModel.viewStateMap[filter]?.continuation?.let { filter to it } }
         }.collect { continuation ->
             if (continuation != null) viewModel.loadMore()
         }
@@ -564,8 +564,12 @@ fun OnlineSearchResult(
 
             if (itemsPage?.continuation != null &&
                 searchFilter?.value?.let { viewModel.continuationErrors[it] } == true) {
-                item(key = "retry_load_more") {
-                    TextButton(onClick = viewModel::loadMore) { Text("Retry loading results") }
+                item(key = "search_continuation_error") {
+                    Text(
+                        text = stringResource(R.string.search_load_more_failed),
+                        modifier = Modifier.padding(horizontal = 24.dp, vertical = 16.dp),
+                        style = MaterialTheme.typography.bodyMedium,
+                    )
                 }
             } else if (itemsPage?.continuation != null) {
                 item(key = "loading") {
@@ -587,7 +591,19 @@ fun OnlineSearchResult(
             }
         }
 
-        if (viewModel.query.isNotBlank() && (searchFilter == null && searchSummary == null || searchFilter != null && itemsPage == null)) {
+        if (firstPageFailed) {
+            item(key = "search_error") {
+                Column(
+                    modifier = Modifier.fillMaxWidth().padding(horizontal = 24.dp, vertical = 32.dp),
+                    horizontalAlignment = Alignment.CenterHorizontally,
+                ) {
+                    Text(
+                        text = stringResource(R.string.search_load_failed),
+                        style = MaterialTheme.typography.bodyLarge,
+                    )
+                }
+            }
+        } else if (viewModel.query.isNotBlank() && (searchFilter == null && searchSummary == null || searchFilter != null && itemsPage == null)) {
             item {
                 ShimmerHost {
                     repeat(8) {

@@ -34,6 +34,26 @@ class RecordingSearchTest {
         assertFalse(RecordingSearch.related(original, song("other", "Another Song")))
     }
 
+    @Test
+    fun ranksTheRequestedArtistAheadOfAnUnrelatedResultAndOtherRecordings() {
+        val wrongArtist = song("unrelated", "Beanie", artist = "Another Artist")
+        val differentTitle = song("different", "Beanie Baby")
+        val candidates = listOf(differentTitle, wrongArtist, live, slowed, original)
+
+        assertEquals(listOf(original), RecordingSearch.rankMatches("Chezile - Beanie", candidates))
+        assertEquals(listOf(slowed), RecordingSearch.rankMatches("Beanie Chezile slowed", candidates))
+        assertEquals(listOf(original, wrongArtist), RecordingSearch.rankMatches("Beanie", candidates))
+        assertNull(RecordingSearch.bestMatch("Beanie Chezile live radio", candidates))
+    }
+
+    @Test
+    fun matchesASongWhoseTitleContainsItsArtistName() {
+        val exact = song("exact", "Talk Talk", artist = "Talk Talk")
+        val different = song("different", "Talk", artist = "Someone Else")
+
+        assertEquals(exact, RecordingSearch.bestMatch("Talk Talk", listOf(different, exact)))
+    }
+
     private fun song(id: String, title: String, artist: String = "Chezile", album: Album? = null) =
         SongItem(id, title, listOf(Artist(artist, null)), album = album, thumbnail = "")
 }

@@ -309,9 +309,7 @@ fun ClassicPlayerScreen(
             key(canvasUri) {
                 ArtworkVideoSurface(
                     uri = canvasUri,
-                    playback = playerConnection,
                     playing = isPlaying,
-                    loop = true,
                     modifier = Modifier.matchParentSize(),
                     onFailure = onCanvasFailure,
                     onFirstFrame = { canvasFrameReady = true },
@@ -403,7 +401,7 @@ fun ClassicPlayerScreen(
                 horizontalArrangement = Arrangement.SpaceBetween,
                 verticalAlignment = Alignment.CenterVertically,
             ) {
-                // Start the title block exactly at the thumbnail's left edge (Spotify-style).
+                // Align track metadata with the artwork's left edge.
                 Column(
                     modifier = Modifier.weight(1f),
                     horizontalAlignment = Alignment.Start,
@@ -461,10 +459,8 @@ fun ClassicPlayerScreen(
 
                 ClassicLyricLineStrip(
                     mediaMetadata = mediaMetadata,
-                    position = position,
                     duration = (mediaMetadata?.duration?.toLong() ?: 0L) * 1000L,
                     sliderPosition = sliderPosition,
-                    isPlaying = isPlaying,
                     onClick = onOpenFullscreenLyrics,
                     modifier = Modifier.fillMaxWidth(),
                 )
@@ -549,38 +545,9 @@ fun ClassicPlayerScreen(
                         .size(24.dp)
                         .playerControlClickable(interactionSource = remember { MutableInteractionSource() }, indication = null) { playerConnection.player.shuffleModeEnabled = !shuffleModeEnabled }
                 )
-                Icon(
-                    painter = painterResource(R.drawable.classic_skip_previous),
-                    contentDescription = null,
-                    tint = Color.White.copy(alpha = if (canSkipPrevious) 1f else 0.35f),
-                    modifier = Modifier
-                        .size(34.dp)
-                        .playerControlClickable(enabled = canSkipPrevious, interactionSource = remember { MutableInteractionSource() }, indication = null) { playerConnection.player.seekToPrevious() }
-                )
-                Box(
-                    modifier = Modifier
-                        .size(if (compactClassicLayout) 68.dp else 72.dp)
-                        .playerControlClickable(
-                            interactionSource = remember { MutableInteractionSource() },
-                            indication = null,
-                            onClick = { playerConnection.player.togglePlayPause() },
-                        ),
-                    contentAlignment = Alignment.Center
-                ) {
-                    Icon(
-                        painter = painterResource(if (isPlaying) R.drawable.classic_pause else R.drawable.classic_play),
-                        contentDescription = null,
-                        tint = Color.White,
-                        modifier = Modifier.size(42.dp)
-                    )
-                }
-                Icon(
-                    painter = painterResource(R.drawable.classic_skip_next),
-                    contentDescription = null,
-                    tint = Color.White.copy(alpha = if (canSkipNext) 1f else 0.35f),
-                    modifier = Modifier
-                        .size(34.dp)
-                        .playerControlClickable(enabled = canSkipNext, interactionSource = remember { MutableInteractionSource() }, indication = null) { playerConnection.player.seekToNext() }
+                ClassicTransportButtons(
+                    playerConnection, isPlaying, canSkipPrevious, canSkipNext,
+                    Color.White, if (compactClassicLayout) 68.dp else 72.dp,
                 )
                 Icon(
                     painter = painterResource(

@@ -53,7 +53,7 @@ internal fun drawLyricsVideoScene(
 
 }
 
-// Upstream haloLevel combines neighbouring waves; this is decorative motion, not an audio meter.
+// Blend neighbouring waves to animate the decorative halo.
 private fun drawHaloScene(canvas: Canvas, cover: Bitmap?, timeMs: Long, paint: Paint) {
     val t = timeMs / 1000f
     val radius = 350f

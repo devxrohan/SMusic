@@ -26,7 +26,6 @@ import androidx.compose.foundation.clickable
 import androidx.compose.foundation.interaction.MutableInteractionSource
 import androidx.compose.material3.ripple
 import androidx.compose.material3.ExperimentalMaterial3Api
-import androidx.compose.material3.CircularProgressIndicator
 import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
 import androidx.compose.material3.MaterialTheme
@@ -73,7 +72,6 @@ import com.devxrohan.smusic.constants.PlayerBackgroundStyleKey
 import com.devxrohan.smusic.constants.SliderStyle
 import com.devxrohan.smusic.constants.SliderStyleKey
 import com.devxrohan.smusic.db.entities.LyricsEntity
-import com.devxrohan.smusic.extensions.togglePlayPause
 import com.devxrohan.smusic.extensions.toggleRepeatMode
 import com.devxrohan.smusic.models.MediaMetadata
 import com.devxrohan.smusic.ui.component.Lyrics
@@ -119,6 +117,8 @@ fun SMusicLyricsScreen(
 
     val playbackState by playerConnection.playbackState.collectAsState()
     val isPlaying by playerConnection.isPlaying.collectAsState()
+    val canSkipPrevious by playerConnection.canSkipPrevious.collectAsState()
+    val canSkipNext by playerConnection.canSkipNext.collectAsState()
     val repeatMode by playerConnection.repeatMode.collectAsState()
     val shuffleModeEnabled by playerConnection.shuffleModeEnabled.collectAsState()
     val playerVolume = playerConnection.service.playerVolume.collectAsState()
@@ -176,7 +176,6 @@ fun SMusicLyricsScreen(
     }
 
     // Track loading state: when buffering or when user is seeking
-    val isLoading = playbackState == STATE_BUFFERING || sliderPosition != null
 
     val textBackgroundColor = Color.White
     val icBackgroundColor = Color.Black
@@ -394,54 +393,9 @@ fun SMusicLyricsScreen(
                                     )
                                 }
 
-                                // Previous button
-                                IconButton(
-                                    onClick = { player.seekToPrevious() },
-                                    modifier = Modifier.size(40.dp)
-                                ) {
-                                    Icon(
-                                        painter = painterResource(R.drawable.skip_previous),
-                                        contentDescription = null,
-                                        tint = textBackgroundColor,
-                                        modifier = Modifier.size(24.dp)
-                                    )
-                                }
-
-                                // Play/Pause button
-                                IconButton(
-                                    onClick = { player.togglePlayPause() },
-                                    modifier = Modifier.size(56.dp)
-                                ) {
-                                    if (isLoading) {
-                                        CircularProgressIndicator(
-                                            modifier = Modifier.size(36.dp),
-                                            color = textBackgroundColor,
-                                            strokeWidth = 3.dp
-                                        )
-                                    } else {
-                                        Icon(
-                                            painter = painterResource(
-                                                if (isPlaying) R.drawable.pause else R.drawable.play
-                                            ),
-                                            contentDescription = if (isPlaying) "Pause" else stringResource(R.string.play),
-                                            tint = textBackgroundColor,
-                                            modifier = Modifier.size(36.dp)
-                                        )
-                                    }
-                                }
-
-                                // Next button
-                                IconButton(
-                                    onClick = { player.seekToNext() },
-                                    modifier = Modifier.size(40.dp)
-                                ) {
-                                    Icon(
-                                        painter = painterResource(R.drawable.skip_next),
-                                        contentDescription = null,
-                                        tint = textBackgroundColor,
-                                        modifier = Modifier.size(24.dp)
-                                    )
-                                }
+                                ClassicTransportButtons(
+                                    playerConnection, isPlaying, canSkipPrevious, canSkipNext, textBackgroundColor, 56.dp,
+                                )
 
                                 // Shuffle button
                                 IconButton(
@@ -633,54 +587,9 @@ fun SMusicLyricsScreen(
                                 )
                             }
 
-                            // Previous button
-                            IconButton(
-                                onClick = { player.seekToPrevious() },
-                                modifier = Modifier.size(40.dp) // Slightly smaller
-                            ) {
-                                Icon(
-                                    painter = painterResource(R.drawable.skip_previous),
-                                    contentDescription = null,
-                                    tint = textBackgroundColor,
-                                    modifier = Modifier.size(24.dp)
-                                )
-                            }
-
-                            // Play/Pause button (largest)
-                            IconButton(
-                                onClick = { player.togglePlayPause() },
-                                modifier = Modifier.size(56.dp) // Slightly smaller but still prominent
-                            ) {
-                                if (isLoading) {
-                                    CircularProgressIndicator(
-                                        modifier = Modifier.size(36.dp),
-                                        color = textBackgroundColor,
-                                        strokeWidth = 3.dp
-                                    )
-                                } else {
-                                    Icon(
-                                        painter = painterResource(
-                                            if (isPlaying) R.drawable.pause else R.drawable.play
-                                        ),
-                                        contentDescription = if (isPlaying) "Pause" else stringResource(R.string.play),
-                                        tint = textBackgroundColor,
-                                        modifier = Modifier.size(36.dp)
-                                    )
-                                }
-                            }
-
-                            // Next button
-                            IconButton(
-                                onClick = { player.seekToNext() },
-                                modifier = Modifier.size(40.dp) // Slightly smaller
-                            ) {
-                                Icon(
-                                    painter = painterResource(R.drawable.skip_next),
-                                    contentDescription = null,
-                                    tint = textBackgroundColor,
-                                    modifier = Modifier.size(24.dp)
-                                )
-                            }
+                            ClassicTransportButtons(
+                                playerConnection, isPlaying, canSkipPrevious, canSkipNext, textBackgroundColor, 56.dp,
+                            )
 
                             // Shuffle button with clear state indication
                             IconButton(

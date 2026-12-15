@@ -33,13 +33,11 @@ import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.collectAsState
+import androidx.compose.runtime.derivedStateOf
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableIntStateOf
-import androidx.compose.runtime.mutableLongStateOf
 import androidx.compose.runtime.remember
-import androidx.compose.runtime.rememberUpdatedState
 import androidx.compose.runtime.setValue
-import androidx.compose.runtime.withFrameNanos
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.alpha
@@ -199,10 +197,8 @@ fun ClassicControlsContent(
 @Composable
 internal fun ClassicLyricLineStrip(
     mediaMetadata: MediaMetadata?,
-    position: Long,
     duration: Long,
     sliderPosition: Long?,
-    isPlaying: Boolean,
     onClick: () -> Unit,
     modifier: Modifier = Modifier,
 ) {
@@ -244,13 +240,12 @@ internal fun ClassicLyricLineStrip(
         } else resolved
     }
 
-    val mediaPosition = rememberClassicLyricPosition(
-        reportedPosition = position,
-        seekingPosition = sliderPosition,
-        isPlaying = isPlaying,
-        trackKey = lyricsEntity?.id ?: "classic-lyrics",
-    )
-    val livePosition = sponsorTiming.lyricPosition(mediaPosition) - syncOffsetMs
+    val mediaPosition = com.devxrohan.smusic.ui.component.rememberKaraokePlayhead(
+        playerConnection.player, mediaMetadata?.id, lines.isNotEmpty(),
+    ) { sliderPosition }
+    val livePosition = remember(mediaPosition, sponsorTiming, syncOffsetMs) {
+        derivedStateOf { sponsorTiming.lyricPosition(mediaPosition.value) - syncOffsetMs }
+    }
 
     if (isLoading) {
         // Keep a real text status in the player while the provider race is
@@ -281,8 +276,6 @@ internal fun ClassicLyricLineStrip(
             modifier = modifier
                 .fillMaxWidth()
                 .height(28.dp)
-                // Keep the strip's touch/layout height compact, but allow the
-                // karaoke word's 4dp upward float to draw outside this box.
                 .playerControlClickable(
                     interactionSource = remember { MutableInteractionSource() },
                     indication = null,
@@ -304,15 +297,11 @@ internal fun ClassicLyricLineStrip(
 
     if (lines.isEmpty()) return
 
-    val currentIndex = remember(lines, livePosition) {
-        if (lines.all { it.time < 0L }) {
-            // Plain TTML has no timestamps; show its first lyric instead of
-            // treating every line as already elapsed and jumping to the end.
-            0
-        } else {
-            com.devxrohan.smusic.lyrics.LyricsUtils.findCurrentLineIndex(
-                lines,
-                livePosition,
+    val currentIndex by remember(lines, livePosition) {
+        val untimed = lines.all { it.time < 0L }
+        derivedStateOf {
+            if (untimed) 0 else com.devxrohan.smusic.lyrics.LyricsUtils.findCurrentLineIndex(
+                lines, livePosition.value,
             ).coerceIn(0, lines.lastIndex)
         }
     }
@@ -324,7 +313,6 @@ internal fun ClassicLyricLineStrip(
         modifier = modifier
             .fillMaxWidth()
             .height(28.dp)
-            // Do not clip the word-bounce animation at the strip boundary.
             .playerControlClickable(
                 interactionSource = remember { MutableInteractionSource() },
                 indication = null,
@@ -339,7 +327,7 @@ internal fun ClassicLyricLineStrip(
         if (wordTimed) {
             LyricsMiniKaraokeLine(
                 words = currentLine.words.orEmpty(),
-                positionMs = livePosition,
+                position = livePosition,
                 modifier = Modifier.fillMaxWidth(),
             )
         } else {
@@ -385,60 +373,4 @@ private fun ClassicWholeLineText(text: String, modifier: Modifier = Modifier) {
                 .clipToBounds(),
         )
     }
-}
-
-@Composable
-private fun rememberClassicLyricPosition(
-    reportedPosition: Long,
-    seekingPosition: Long?,
-    isPlaying: Boolean,
-    trackKey: Any,
-): Long {
-    var smoothPosition by remember(trackKey) { mutableLongStateOf(reportedPosition) }
-    var anchorPosition by remember(trackKey) { mutableLongStateOf(reportedPosition) }
-    var anchorNanos by remember(trackKey) { mutableLongStateOf(0L) }
-    var lastReported by remember(trackKey) { mutableLongStateOf(reportedPosition) }
-
-    val latestReported by rememberUpdatedState(reportedPosition)
-    val latestSeeking by rememberUpdatedState(seekingPosition)
-    val latestPlaying by rememberUpdatedState(isPlaying)
-
-    LaunchedEffect(trackKey, isPlaying) {
-        anchorPosition = latestSeeking ?: latestReported
-        lastReported = latestReported
-        anchorNanos = 0L
-
-        while (true) {
-            withFrameNanos { now ->
-                val seek = latestSeeking
-                if (seek != null) {
-                    smoothPosition = seek
-                    anchorPosition = seek
-                    lastReported = latestReported
-                    anchorNanos = now
-                } else {
-                    val reported = latestReported
-                    if (reported != lastReported) {
-                        // Anchor progress to Media3 updates and interpolate with the frame clock between
-                        // callbacks.
-                        anchorPosition = reported
-                        lastReported = reported
-                        anchorNanos = now
-                        smoothPosition = reported
-                    }
-                    if (latestPlaying) {
-                        if (anchorNanos == 0L) anchorNanos = now
-                        val elapsedMs = ((now - anchorNanos).coerceAtLeast(0L) / 1_000_000L)
-                        smoothPosition = anchorPosition + elapsedMs
-                    } else {
-                        smoothPosition = reported
-                        anchorPosition = reported
-                        anchorNanos = now
-                    }
-                }
-            }
-        }
-    }
-
-    return smoothPosition
 }

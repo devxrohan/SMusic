@@ -56,6 +56,10 @@ def release_source(tag):
     return git("rev-parse", ref)
 
 
+def escape_markdown(value):
+    return re.sub(r"([\\`*_{}\[\]()<>#!|&])", r"\\\1", value)
+
+
 def validate_entries(data):
     def line(value, limit, *, markdown=True):
         if not isinstance(value, str) or not value.strip() or len(value) > limit or not value.isprintable():
@@ -63,7 +67,7 @@ def validate_entries(data):
         if not markdown:
             return value.strip()
         # Keep model text literal in rendered Markdown.
-        return re.sub(r"([\\`*_{}\[\]()<>#!|&])", r"\\\1", value.strip())
+        return escape_markdown(value.strip())
 
     if not isinstance(data, dict) or not set(data) <= {"summary", "subtitle", *SECTIONS}:
         raise ValueError("Copilot output did not match the release-note format.")
@@ -83,15 +87,43 @@ def validate_entries(data):
     return result
 
 
-def load_entries(version, base, head, mode):
+def fallback_entries(version, span):
+    path = Path(".github/release/notes") / f"{version}.json"
+    if path.is_file():
+        return validate_entries(json.loads(path.read_text(encoding="utf-8")))
+    categories = {"feat": "new", "fix": "fixes", "perf": "improvements", "ref": "improvements", "refactor": "improvements"}
+    entries = {key: [] for key in SECTIONS}
+    subjects = git("log", "--no-merges", "--format=%s", span).splitlines()
+    for subject in subjects:
+        match = re.fullmatch(r"([a-z]+)(?:\([^)]*\))?!?: (.+)", subject)
+        if not match or match[1] not in categories:
+            continue
+        group = entries[categories[match[1]]]
+        title = match[2].rstrip(".")[:90]
+        if len(group) < 12 and all(entry["title"] != title for entry in group):
+            group.append({"title": title, "detail": ""})
+    return {
+        "summary": f"Changes included in SMusic v{version}.",
+        **{key: [{"title": escape_markdown(entry["title"]), "detail": ""} for entry in group]
+           for key, group in entries.items()},
+    }
+
+
+def load_entries(version, base, head):
     span = f"{release_source(base)}..{head}"
+    if os.environ.get("COPILOT_GITHUB_TOKEN"):
+        try:
+            return copilot_entries(version, base, span)
+        except (OSError, subprocess.TimeoutExpired, ValueError, RuntimeError) as failure:
+            print(f"::warning::Copilot release notes unavailable ({type(failure).__name__}). Using fallback notes.")
+    else:
+        print("Copilot credentials are unavailable. Using fallback notes.")
+    return fallback_entries(version, span)
+
+
+def copilot_entries(version, base, span):
     commits = git("log", "--no-merges", "--format=%h %s%n%b", span)
     stats = git("diff", "--stat=140,120", span)
-    if not os.environ.get("COPILOT_GITHUB_TOKEN"):
-        if mode == "publish":
-            raise ValueError("Configure the SMUSIC_COPILOT_TOKEN Actions secret before publishing.")
-        return {"summary": "**Preview.** Copilot credentials are required to generate publishable notes.",
-                "improvements": [{"title": "Commit summary", "detail": git("log", "--format=%s", span)}]}
     prompt = f"""Write English release notes for SMusic {version}, comparing with {base}.
 Return a single JSON object with summary (plain text), optional subtitle, and these arrays:
 new, improvements, fixes, dependencies. Each array item is {{"title": "...", "detail": "..."}}.
@@ -139,7 +171,7 @@ def main():
     repository = f"https://github.com/{os.environ['GITHUB_REPOSITORY']}"
     releases = [release for page in json.loads(Path(sys.argv[1]).read_text(encoding="utf-8")) for release in page]
     base = previous_tag(releases, head, channel, tag)
-    data = load_entries(version, base, head, mode)
+    data = load_entries(version, base, head)
     variant = choose_layout(tag, releases)
     showcase = f"{variant}.png"
     apk = f"SMusic-v{version}.apk"

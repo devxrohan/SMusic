@@ -33,15 +33,6 @@ jobs:
         with:
           persist-credentials: false
           fetch-depth: 0
-      - name: Check Copilot release-note configuration
-        if: inputs.mode == 'publish'
-        env:
-          COPILOT_GITHUB_TOKEN: ${{ secrets.SMUSIC_COPILOT_TOKEN }}
-        run: |
-          if [[ -z "$COPILOT_GITHUB_TOKEN" ]]; then
-            echo "::error::Set the SMUSIC_COPILOT_TOKEN Actions secret to publish with Copilot release notes."
-            exit 1
-          fi
       - uses: actions/setup-java@b6effb05e454b25005698d916606bdc6ffcbf961 # v5
         with:
           distribution: temurin
@@ -109,6 +100,7 @@ jobs:
         with:
           node-version: '24'
       - name: Install release-note generator
+        continue-on-error: true
         run: npm install --global @github/copilot@1.0.127
       - name: Prepare notes and showcase
         id: release

@@ -1,0 +1,27 @@
+{
+  "subtitle": "Sharing, search and playback",
+  "summary": "Share music with SMusic Drop, organize playlists into folders, and find the recording you want faster. This stable update also improves karaoke lyrics and background playback.",
+  "new": [
+    {"title": "SMusic Drop", "detail": "Share songs, albums, artists, and playlists with links that expire after 24 hours. Use Library to send downloaded tracks and local files to a nearby phone."},
+    {"title": "Playlist folders", "detail": "Group playlists in the Library, shuffle without repeats, and manage playlist downloads from the playlist or folder."},
+    {"title": "Find another version", "detail": "Choose a different recording from the Now Playing menu while keeping the rest of your queue in place."},
+    {"title": "Fullscreen player", "detail": "Hide the status bar while any player style is expanded. Turn it on under Settings → Player & Audio."},
+    {"title": "Debug logs", "detail": "Review logs in Settings → Privacy and prepare a GitHub issue with relevant crash details."}
+  ],
+  "improvements": [
+    {"title": "Search", "detail": "More accurate song matches, category-specific results and pagination, and automatic retries for temporary failures."},
+    {"title": "Synced lyrics", "detail": "Word-by-word highlighting moves across steady text, with shared playback controls in Classic and fullscreen lyrics."},
+    {"title": "Playback efficiency", "detail": "Disabled DJ, Spatial, and 8D effects avoid unnecessary audio processing."},
+    {"title": "Playlist refresh", "detail": "Library Playlists uses the same pull-to-refresh indicator as Home."}
+  ],
+  "fixes": [
+    {"title": "Nearby downloads", "detail": "Received offline tracks can appear in Local Music even when Android files them under Downloads."},
+    {"title": "Shared playlists and likes", "detail": "Shared playlists save locally before optional account sync, handled share prompts stay closed, and older local likes appear under SMusic."},
+    {"title": "Background playback and queue", "detail": "Resume restores the saved queue and position. Adding multiple queue tracks to a playlist no longer triggers the reported crash."},
+    {"title": "Release image preview", "detail": "Showcase images open in a dedicated preview inside the app."}
+  ],
+  "dependencies": [
+    {"title": "NewPipe Extractor", "detail": "Updated from v0.24.5 to v0.27.1."},
+    {"title": "InnerTube", "detail": "Improved signed-in playback session handling, playlist sync, and search response parsing."}
+  ]
+}

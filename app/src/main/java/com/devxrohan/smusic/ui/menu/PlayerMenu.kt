@@ -183,7 +183,6 @@ fun PlayerMenu(
     val context = LocalContext.current
     val database = LocalDatabase.current
     val playerConnection = LocalPlayerConnection.current ?: return
-    val artworkVideoId by playerConnection.artworkVideoId.collectAsState()
     var refetching by remember(mediaMetadata.id) { mutableStateOf(false) }
     var choosingVersion by remember(mediaMetadata.id) { mutableStateOf(false) }
     if (choosingVersion) {
@@ -517,19 +516,6 @@ fun PlayerMenu(
                 database.transaction { insert(mediaMetadata) }
             }
         }
-                    if (mediaMetadata.musicVideoType in setOf("MUSIC_VIDEO_TYPE_OMV", "MUSIC_VIDEO_TYPE_UGC")) {
-                        item {
-                            androidx.compose.material3.ListItem(
-                                headlineContent = { Text(if (artworkVideoId == mediaMetadata.id) "Show artwork" else "Show music video") },
-                                leadingContent = { Icon(painterResource(R.drawable.slow_motion_video), null) },
-                                modifier = Modifier.clickable {
-                                    playerConnection.artworkVideoId.value =
-                                        if (artworkVideoId == mediaMetadata.id) null else mediaMetadata.id
-                                    onDismiss()
-                                },
-                            )
-                        }
-                    }
                     item {
                         androidx.compose.material3.ListItem(
                             headlineContent = { Text(stringResource(R.string.sleep_timer)) },

@@ -51,11 +51,10 @@ internal fun rememberSpotifyCanvas(
 ): String? {
     val context = LocalContext.current
     val enabled by rememberPreference(SpotifyCanvasKey, true)
-    val videoId by connection.artworkVideoId.collectAsState()
     val resumed = rememberUiResumed()
     val lowData = rememberLowDataModeActive()
     val allowed = track != null && enabled && resumed && !lowData && (expanded || sheetVisible) &&
-        videoId != track.id && disabledId != track.id
+        disabledId != track.id
     val file by key(track?.id) {
         produceState<String?>(null, allowed, expanded, playing) {
             if (!allowed) {

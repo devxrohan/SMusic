@@ -88,7 +88,6 @@ class PlayerConnection(
 
     // Metadatos y información de la canción actual
     private val _mediaMetadata = MutableStateFlow(player.currentMetadata)
-    internal val artworkVideoId = MutableStateFlow<String?>(null)
     private val _dismissedBestPartTrack = MutableStateFlow<String?>(null)
     internal val dismissedBestPartTrack = _dismissedBestPartTrack.asStateFlow()
     private var bestPartShownAt: Long? = null

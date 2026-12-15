@@ -677,7 +677,9 @@ fun BottomSheetPlayer(
         enabled = progressUiActive && !state.isDismissed,
     )
 
-    CompositionLocalProvider(LocalPreparedBestPart provides preparedBestPart) {
+    CompositionLocalProvider(
+        LocalPreparedBestPart provides preparedBestPart,
+    ) {
     BottomSheet(
         state = state,
         modifier = modifier,

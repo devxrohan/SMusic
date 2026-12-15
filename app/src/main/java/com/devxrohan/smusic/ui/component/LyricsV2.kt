@@ -22,13 +22,11 @@ import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.BoxWithConstraints
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.ExperimentalLayoutApi
-import androidx.compose.foundation.layout.FlowRow
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
-import androidx.compose.foundation.layout.requiredHeight
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
@@ -48,6 +46,8 @@ import androidx.compose.material3.Icon
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.State
+import androidx.compose.runtime.derivedStateOf
 import androidx.compose.runtime.DisposableEffect
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.collectAsState
@@ -65,13 +65,10 @@ import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.alpha
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.draw.clipToBounds
-import androidx.compose.ui.draw.drawWithContent
 import androidx.compose.ui.geometry.Offset
-import androidx.compose.ui.graphics.BlendMode
 import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.CompositingStrategy
-import androidx.compose.ui.graphics.Shadow
 import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.ui.input.nestedscroll.NestedScrollConnection
 import androidx.compose.ui.input.nestedscroll.NestedScrollSource
@@ -86,7 +83,6 @@ import com.devxrohan.smusic.constants.AppFontKey
 import androidx.compose.ui.text.font.FontFamily
 import androidx.compose.ui.text.font.FontStyle
 import androidx.compose.ui.text.font.FontWeight
-import androidx.compose.ui.text.rememberTextMeasurer
 import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
@@ -121,7 +117,6 @@ import com.devxrohan.smusic.ui.utils.smoothFadingEdge
 import com.devxrohan.smusic.utils.rememberEnumPreference
 import com.devxrohan.smusic.utils.rememberPreference
 import kotlinx.coroutines.delay
-import kotlinx.coroutines.isActive
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
 import kotlin.math.abs
@@ -134,11 +129,8 @@ import kotlin.math.abs
 /** Seconds to wait before auto-scroll resumes after manual scroll. */
 private const val MANUAL_SCROLL_TIMEOUT_MS = 3000L
 
-/** Apple-Music-style easing for smooth deceleration. */
+/** Slows auto-scroll as the next lyric reaches its anchor. */
 private val V2Easing = CubicBezierEasing(0.25f, 0.1f, 0.25f, 1.0f)
-
-/** Liquid fill easing: fast attack, very smooth deceleration (Apple Music-like). */
-private val LiquidFillEasing = CubicBezierEasing(0.0f, 0.0f, 0.15f, 1.0f)
 
 /** Sentinel entry prepended so auto-scroll has headroom above the first line. */
 private val HEAD_LYRICS_ENTRY = LyricsEntry(time = 0L, text = "")
@@ -236,7 +228,7 @@ fun LyricsV2(
                 val startMs = trackDuration * index / parsed.size
                 // Keep the line on the playback timeline, but do not invent
                 // word timing. Only provider-supplied word timestamps may drive
-                // the karaoke bounce/highlight animation.
+                // the karaoke highlight animation.
                 entry.copy(time = startMs)
             }
         } else parsed
@@ -312,21 +304,14 @@ fun LyricsV2(
 
     // ── Romanization ──
     // ── Playback position tracking ──
-    var currentPositionMs by remember { mutableLongStateOf(0L) }
-    var currentLineIndex by remember { mutableIntStateOf(0) }
-
-    // Frame-accurate position loop
-    val progressUiActive = rememberUiResumed()
     val sponsorTiming = com.devxrohan.smusic.lyrics.rememberSponsorLyricsTiming(playerConnection, mediaMetadata?.id, lyrics)
-    LaunchedEffect(entriesWithWords, isSynced, syncOffsetMs, progressUiActive, sponsorTiming) {
-        if (!progressUiActive || !isSynced || entriesWithWords.isEmpty()) return@LaunchedEffect
-        while (isActive) {
-            val sliderPos = sliderPositionProvider()
-            val pos = sliderPos ?: player.currentPosition
-
-            currentPositionMs = sponsorTiming.lyricPosition(pos) - syncOffsetMs
-            currentLineIndex = findCurrentLineIndex(entriesWithWords, currentPositionMs, 0L)
-            delay(if (player.isPlaying) 16L else 100L)
+    val mediaPosition = rememberKaraokePlayhead(player, mediaMetadata?.id, isSynced, sliderPositionProvider)
+    val lyricPosition = remember(mediaPosition, sponsorTiming, syncOffsetMs) {
+        derivedStateOf { sponsorTiming.lyricPosition(mediaPosition.value) - syncOffsetMs }
+    }
+    val currentLineIndex by remember(entriesWithWords, lyricPosition, isSynced) {
+        derivedStateOf {
+            if (isSynced) findCurrentLineIndex(entriesWithWords, lyricPosition.value, 0L) else 0
         }
     }
 
@@ -591,9 +576,8 @@ fun LyricsV2(
                         androidx.compose.runtime.CompositionLocalProvider(LocalLyricsInk provides lyricsInk) {
 LyricsLineV2(
                             words = item.words,
-                            isActive = isActive,
                             isPast = isPast,
-                            currentPositionMs = currentPositionMs,
+                            position = lyricPosition,
                             textColor = textColor,
                             inactiveAlpha = inactiveAlpha,
                             baseFontSize = lyricsTextSize,
@@ -668,7 +652,7 @@ LyricsLineV2(
                     if (!showDirectTranslation && !translatedText.isNullOrBlank()) {
                         // Translation is displayed as a complete sentence. Its
                         // progress follows the source line, but it has no invented
-                        // per-word bounce animation.
+                        // word-by-word highlight.
                         Text(
                             text = translatedText!!,
                             style = MaterialTheme.typography.bodyMedium.copy(
@@ -826,7 +810,7 @@ LyricsLineV2(
 @Composable
 internal fun LyricsMiniKaraokeLine(
     words: List<WordTimestamp>,
-    positionMs: Long,
+    position: State<Long>,
     modifier: Modifier = Modifier,
 ) {
     if (words.isEmpty()) return
@@ -834,9 +818,8 @@ internal fun LyricsMiniKaraokeLine(
     androidx.compose.runtime.CompositionLocalProvider(LocalLyricsInk provides lyricsInk) {
 LyricsLineV2(
         words = words,
-        isActive = true,
         isPast = false,
-        currentPositionMs = positionMs,
+        position = position,
         textColor = Color.White,
         inactiveAlpha = 0.42f,
         baseFontSize = 15f,
@@ -848,324 +831,3 @@ LyricsLineV2(
     )
 }
 }
-
-@OptIn(ExperimentalLayoutApi::class)
-@Composable
-private fun LyricsLineV2(
-    words: List<WordTimestamp>,
-    isActive: Boolean,
-    isPast: Boolean,
-    currentPositionMs: Long,
-    textColor: Color,
-    inactiveAlpha: Float,
-    baseFontSize: Float,
-    isLineAllBackground: Boolean,
-    textAlign: TextAlign,
-    lyricsFontFamily: FontFamily?,
-    modifier: Modifier = Modifier,
-    // Keep compact lyrics on one line; reserve wrapped words for the full lyrics view.
-    singleLine: Boolean = false,
-) {
-    // Preserve word boundaries when the provider omits explicit whitespace tokens.
-    val wordGap = (baseFontSize * 0.22f).dp
-    val arrangement = when (textAlign) {
-        TextAlign.Center -> Arrangement.spacedBy(wordGap, Alignment.CenterHorizontally)
-        TextAlign.End -> Arrangement.spacedBy(wordGap, Alignment.End)
-        else -> Arrangement.spacedBy(wordGap, Alignment.Start)
-    }
-
-    // Split words into main and background
-    val mainWords = words.filter { !it.isBackground }
-    val bgWords = words.filter { it.isBackground }
-
-    // 1. Render main words First (if any)
-    if (mainWords.isNotEmpty()) {
-        val mainWordsContent: @Composable () -> Unit = {
-            mainWords.forEachIndexed { wordIndex, word ->
-                if (word.text == " ") {
-                    return@forEachIndexed
-                }
-                if (word.text == "\n") {
-                    if (!singleLine) Spacer(modifier = Modifier.fillMaxWidth())
-                    return@forEachIndexed
-                }
-
-                AnimatedWordV2(
-                    word = word,
-                    wordIndex = wordIndex,
-                    isLineActive = isActive,
-                    isLinePast = isPast,
-                    currentPositionMs = currentPositionMs,
-                    textColor = textColor,
-                    inactiveAlpha = inactiveAlpha,
-                    fontSize = if (isLineAllBackground) baseFontSize * 0.82f else baseFontSize,
-                    isBackground = isLineAllBackground,
-                    lyricsFontFamily = lyricsFontFamily,
-                )
-            }
-        }
-        if (singleLine) {
-            // Measure the full lyric line and reserve ellipsis space before rendering animated words.
-            BoxWithConstraints(
-                modifier = modifier
-                    .fillMaxWidth()
-                    // Give the floating word a little vertical headroom. The
-                    // parent strip intentionally does not clip this 36dp draw
-                    // area, so the bounce remains visible on compact players.
-                    .requiredHeight(36.dp)
-                    .clipToBounds(),
-                contentAlignment = Alignment.CenterStart,
-            ) {
-                val textMeasurer = rememberTextMeasurer()
-                val density = LocalDensity.current
-                val availableWidthPx = with(density) { maxWidth.toPx() }
-                val gapPx = with(density) { wordGap.toPx() }
-                val measureStyle = MaterialTheme.typography.headlineMedium.copy(
-                    fontSize = baseFontSize.sp,
-                    fontWeight = FontWeight.SemiBold,
-                    lineHeight = (baseFontSize * 1.35f).sp,
-                    fontFamily = lyricsFontFamily ?: MaterialTheme.typography.headlineMedium.fontFamily,
-                )
-                val visibleCandidates = remember(mainWords, availableWidthPx, baseFontSize, measureStyle) {
-                    val candidates = mainWords.filter { it.text != " " && it.text != "\n" }
-                    val style = measureStyle
-                    val fullText = candidates.joinToString("") { it.text }
-                    val fullWidth = textMeasurer.measure(fullText, style = style).size.width +
-                        (candidates.size - 1).coerceAtLeast(0) * gapPx
-                    if (fullWidth <= availableWidthPx) {
-                        candidates to false
-                    } else {
-                        var bestCount = 0
-                        for (count in 1..candidates.size) {
-                            val prefix = candidates.take(count).joinToString("") { it.text }
-                            val measured = textMeasurer.measure("$prefix…", style = style).size.width +
-                                (count.coerceAtLeast(1)) * gapPx
-                            if (measured <= availableWidthPx) bestCount = count else break
-                        }
-                        candidates.take(bestCount) to true
-                    }
-                }
-                Row(
-                    modifier = Modifier.fillMaxWidth().clipToBounds(),
-                    horizontalArrangement = arrangement,
-                    verticalAlignment = Alignment.CenterVertically,
-                ) {
-                    visibleCandidates.first.forEachIndexed { wordIndex, word ->
-                        AnimatedWordV2(
-                            word = word,
-                            wordIndex = wordIndex,
-                            isLineActive = isActive,
-                            isLinePast = isPast,
-                            currentPositionMs = currentPositionMs,
-                            textColor = textColor,
-                            inactiveAlpha = inactiveAlpha,
-                            fontSize = if (isLineAllBackground) baseFontSize * 0.82f else baseFontSize,
-                            isBackground = isLineAllBackground,
-                            lyricsFontFamily = lyricsFontFamily,
-                        )
-                    }
-                    if (visibleCandidates.second) {
-                        Text(
-                            text = "…",
-                            color = textColor,
-                            fontSize = baseFontSize.sp,
-                            fontWeight = FontWeight.SemiBold,
-                            maxLines = 1,
-                            softWrap = false,
-                        )
-                    }
-                }
-            }
-        } else {
-            FlowRow(
-                modifier = modifier.fillMaxWidth(),
-                horizontalArrangement = arrangement,
-            ) { mainWordsContent() }
-        }
-    }
-
-    // 2. Render background words explicitly on a NEW line, noticeably smaller
-    //    (skipped in single-line mode: a second row has nowhere to go there)
-    if (bgWords.isNotEmpty() && !singleLine) {
-        val spacerHeight = if (mainWords.isNotEmpty()) 4.dp else 0.dp
-        if (mainWords.isNotEmpty()) Spacer(modifier = Modifier.height(spacerHeight))
-
-        FlowRow(
-            modifier = Modifier.fillMaxWidth().alpha(0.85f), // Slightly dimmer overall
-            horizontalArrangement = arrangement,
-        ) {
-            bgWords.forEachIndexed { wordIndex, word ->
-                if (word.text == " ") {
-                    return@forEachIndexed
-                }
-
-                AnimatedWordV2(
-                    word = word,
-                    wordIndex = wordIndex + mainWords.size,
-                    isLineActive = isActive,
-                    isLinePast = isPast,
-                    currentPositionMs = currentPositionMs,
-                    textColor = textColor,
-                    inactiveAlpha = inactiveAlpha,
-                    fontSize = baseFontSize * 0.65f, // ~65% size of main text
-                    isBackground = true, // Force dimmer styling inside AnimatedWordV2
-                    lyricsFontFamily = lyricsFontFamily,
-                )
-            }
-        }
-    }
-}
-
-
-// ──────────────────────────────────────────────────────────────────────
-// Word-level composable: liquid fill sweep + glow + bounce
-// ──────────────────────────────────────────────────────────────────────
-
-@Composable
-private fun AnimatedWordV2(
-    word: WordTimestamp,
-    wordIndex: Int,
-    isLineActive: Boolean,
-    isLinePast: Boolean,
-    currentPositionMs: Long,
-    textColor: Color,
-    inactiveAlpha: Float,
-    fontSize: Float,
-    isBackground: Boolean,
-    lyricsFontFamily: FontFamily?,
-) {
-    val lyricsInk = LocalLyricsInk.current
-    val wordStartMs = (word.startTime * 1000).toLong()
-    val wordEndMs = (word.endTime * 1000).toLong()
-    val wordDuration = (wordEndMs - wordStartMs).coerceAtLeast(1L)
-
-    val isWordComplete = currentPositionMs >= wordEndMs
-    val isWordActive = currentPositionMs in wordStartMs until wordEndMs
-
-    // Perfect linear progress [0..1] that matches individual word timings
-    val progress = when {
-        isWordComplete -> 1f
-        currentPositionMs <= wordStartMs -> 0f
-        word.syllables.isEmpty() ->
-            ((currentPositionMs - wordStartMs).toFloat() / wordDuration).coerceIn(0f, 1f)
-        else -> {
-            var revealedChars = 0f
-            for (part in word.syllables) {
-                val partStart = (part.startTime * 1000.0).toLong()
-                val partEnd = (part.endTime * 1000.0).toLong().coerceAtLeast(partStart + 1L)
-                revealedChars = when {
-                    currentPositionMs < partStart -> part.startChar.toFloat()
-                    currentPositionMs >= partEnd -> part.endChar.toFloat()
-                    else -> {
-                        val fraction = ((currentPositionMs - partStart).toFloat() /
-                            (partEnd - partStart).toFloat()).coerceIn(0f, 1f)
-                        part.startChar + (part.endChar - part.startChar) * fraction
-                    }
-                }
-                if (currentPositionMs < partEnd) break
-            }
-            (revealedChars / word.text.length.coerceAtLeast(1)).coerceIn(0f, 1f)
-        }
-    }
-
-    // ── Bounce and Float animation ──
-    // Subtle scale up peaking halfway through the word. Exact timing sync!
-    val sinProgress = kotlin.math.sin(progress * kotlin.math.PI).toFloat()
-    val wordScale = 1f + (0.015f * sinProgress)
-
-    // Float is only applied when the word is actively sung, making it pop from the line.
-    // We use animateFloatAsState so that when it finishes (and drops to 0f),
-    // it smoothly decays back into place rather than a harsh mathematical snap.
-    val targetFloat = if (isWordActive) -4f * sinProgress else 0f
-    val floatOffset by androidx.compose.animation.core.animateFloatAsState(
-        targetValue = targetFloat,
-        animationSpec = androidx.compose.animation.core.tween(
-            durationMillis = if (isWordActive) 50 else 120,
-            easing = androidx.compose.animation.core.FastOutSlowInEasing
-        )
-    )
-
-    // ── Glow intensity ──
-    // "lines and words that are done animating shouldnt continue to glow"
-    // Make glow build up faster: reach max intensity at 50% progress
-    val glowProgress = (progress * 2f).coerceAtMost(1f)
-    val glowAlpha = if (isWordActive) glowProgress * 0.45f else 0f
-    val glowRadius = if (isWordActive) glowProgress * 12f else 0f
-
-    val actualFontSize = if (isBackground) fontSize * 0.85f else fontSize
-    val fontWeight = FontWeight.SemiBold // Consistent weight — no thin→bold jump
-
-    // ── Two-layer rendering: dim base + liquid fill overlay ──
-    Box(
-        modifier = Modifier
-            .lyricsInk(lyricsInk)
-            .graphicsLayer {
-                translationY = floatOffset * density
-                scaleX = wordScale
-                scaleY = wordScale
-            }
-    ) {
-        // Layer 1: Base text (always dimmed)
-        Text(
-            text = word.text,
-            style = MaterialTheme.typography.headlineMedium.copy(
-                fontSize = actualFontSize.sp,
-                fontWeight = fontWeight,
-                fontStyle = FontStyle.Normal,
-                lineHeight = (actualFontSize * 1.35f).sp,
-                fontFamily = lyricsFontFamily ?: MaterialTheme.typography.headlineMedium.fontFamily,
-            ),
-            maxLines = 1,
-            softWrap = false,
-            overflow = TextOverflow.Clip,
-            color = textColor.copy(alpha = if (isBackground) inactiveAlpha * 0.7f else inactiveAlpha),
-        )
-
-        // Layer 2: Filled overlay with liquid sweep mask + glow
-        if (isWordComplete || isWordActive || isLinePast) {
-            Text(
-                text = word.text,
-                style = MaterialTheme.typography.headlineMedium.copy(
-                    fontSize = actualFontSize.sp,
-                    fontWeight = fontWeight,
-                    fontStyle = FontStyle.Normal,
-                    lineHeight = (actualFontSize * 1.35f).sp,
-                    fontFamily = lyricsFontFamily ?: MaterialTheme.typography.headlineMedium.fontFamily,
-                    shadow = if (glowAlpha > 0f) {
-                        Shadow(
-                            color = textColor.copy(alpha = glowAlpha),
-                            offset = Offset.Zero,
-                            blurRadius = glowRadius.coerceAtLeast(1f),
-                        )
-                    } else null,
-                ),
-                maxLines = 1,
-                softWrap = false,
-                overflow = TextOverflow.Clip,
-                color = textColor.copy(
-                    alpha = if (isBackground) 0.75f else 1f
-                ),
-                modifier = if (isWordActive && !isWordComplete) {
-                    Modifier
-                        .graphicsLayer { compositingStrategy = CompositingStrategy.Offscreen }
-                        .drawWithContent {
-                            drawContent()
-                            val edgeWidth = 8.dp.toPx()
-                            val center = (size.width + edgeWidth * 2) * progress - edgeWidth
-                            drawRect(
-                                brush = androidx.compose.ui.graphics.Brush.horizontalGradient(
-                                    colors = listOf(Color.Black, Color.Transparent),
-                                    startX = center - edgeWidth,
-                                    endX = center + edgeWidth,
-                                ),
-                                blendMode = BlendMode.DstIn,
-                            )
-                        }
-                } else {
-                    Modifier
-                }
-            )
-        }
-    }
-}
-

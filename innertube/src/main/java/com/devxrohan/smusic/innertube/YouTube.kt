@@ -261,27 +261,35 @@ object YouTube {
 
 
     suspend fun search(query: String, filter: SearchFilter): Result<SearchResult> = runCatching {
-        val response = innerTube.search(WEB_REMIX, query, filter.value).body<SearchResponse>()
-        SearchResult(
-            items = response.contents?.tabbedSearchResultsRenderer?.tabs?.firstOrNull()
-                ?.tabRenderer?.content?.sectionListRenderer?.contents?.lastOrNull()
-                ?.musicShelfRenderer?.contents?.getItems()?.mapNotNull {
-                    SearchPage.toYTItem(it)
-                }.orEmpty(),
-            continuation = response.contents?.tabbedSearchResultsRenderer?.tabs?.firstOrNull()
-                ?.tabRenderer?.content?.sectionListRenderer?.contents?.lastOrNull()
-                ?.musicShelfRenderer?.contents?.getContinuation()
+        if (filter == SearchFilter.FILTER_SONG) {
+            val response = innerTube.search(WEB_REMIX, query, filter.value).body<SearchResponse>()
+            val sections = response.contents?.tabbedSearchResultsRenderer?.tabs?.firstOrNull()
+                ?.tabRenderer?.content?.sectionListRenderer?.contents.orEmpty()
+            return@runCatching SearchResult(
+                items = sections.flatMap { section ->
+                    val shelfItems = section.musicShelfRenderer?.contents?.getItems().orEmpty()
+                    val sectionItems = section.itemSectionRenderer?.contents.orEmpty()
+                        .mapNotNull { it.musicResponsiveListItemRenderer }
+                    (shelfItems + sectionItems).mapNotNull(SearchPage::toYTItem)
+                }.distinctBy { it.id },
+                continuation = sections.asReversed().firstNotNullOfOrNull {
+                    it.musicShelfRenderer?.contents?.getContinuation()
+                },
+            )
+        }
+        SearchPage.parseFiltered(
+            innerTube.search(WEB_REMIX, query, filter.value, authenticated = false).bodyAsText(),
+            filter,
         )
     }
 
-    suspend fun searchContinuation(continuation: String): Result<SearchResult> = runCatching {
-        val response = innerTube.search(WEB_REMIX, continuation = continuation).body<SearchResponse>()
-        SearchResult(
-            items = response.continuationContents?.musicShelfContinuation?.contents
-                ?.mapNotNull {
-                    SearchPage.toYTItem(it.musicResponsiveListItemRenderer)
-                }!!,
-            continuation = response.continuationContents.musicShelfContinuation.continuations?.getContinuation()
+    suspend fun searchContinuation(continuation: String, filter: SearchFilter): Result<SearchResult> = runCatching {
+        SearchPage.parseFiltered(
+            innerTube.search(
+                WEB_REMIX, continuation = continuation,
+                authenticated = filter == SearchFilter.FILTER_SONG && useLoginForBrowse,
+            ).bodyAsText(),
+            filter,
         )
     }
 
@@ -1006,11 +1014,11 @@ object YouTube {
     @JvmInline
     value class SearchFilter(val value: String) {
         companion object {
-            val FILTER_SONG = SearchFilter("EgWKAQIIAWoKEAkQBRAKEAMQBA%3D%3D")
-            val FILTER_VIDEO = SearchFilter("EgWKAQIQAWoKEAkQChAFEAMQBA%3D%3D")
-            val FILTER_ALBUM = SearchFilter("EgWKAQIYAWoKEAkQChAFEAMQBA%3D%3D")
-            val FILTER_ARTIST = SearchFilter("EgWKAQIgAWoKEAkQChAFEAMQBA%3D%3D")
-            val FILTER_FEATURED_PLAYLIST = SearchFilter("EgeKAQQoADgBagwQDhAKEAMQBRAJEAQ%3D")
+            val FILTER_SONG = SearchFilter("EgWKAQIIAWoKEAkQChAFEAMQBA==")
+            val FILTER_VIDEO = SearchFilter("EgWKAQIQAWoKEAkQChAFEAMQBA==")
+            val FILTER_ALBUM = SearchFilter("EgWKAQIYAWoKEAkQChAFEAMQBA==")
+            val FILTER_ARTIST = SearchFilter("EgWKAQIgAWoKEAkQChAFEAMQBA==")
+            val FILTER_FEATURED_PLAYLIST = SearchFilter("EgeKAQQoADgBagwQDhAKEAMQBRAJEAQ=")
             val FILTER_COMMUNITY_PLAYLIST = SearchFilter("EgeKAQQoAEABagoQAxAEEAoQCRAF")
         }
     }

@@ -151,15 +151,16 @@ class InnerTube {
         query: String? = null,
         params: String? = null,
         continuation: String? = null,
+        authenticated: Boolean = useLoginForBrowse,
     ) = withRetry {
         httpClient.post("search") {
-            ytClient(client, setLogin = useLoginForBrowse)
+            ytClient(client, setLogin = authenticated)
             setBody(
                 SearchBody(
                     context = client.toContext(
                         locale,
                         visitorData,
-                        if (useLoginForBrowse) dataSyncId else null
+                        if (authenticated) dataSyncId else null
                     ),
                     query = query,
                     params = params
@@ -167,6 +168,7 @@ class InnerTube {
             )
             parameter("continuation", continuation)
             parameter("ctoken", continuation)
+            if (continuation != null) parameter("type", "next")
         }
     }
 

@@ -117,6 +117,7 @@ data class SearchSummaryPage(
                                 ?.text
                                 ?.parseTime(),
                         thumbnail = renderer.thumbnail.musicThumbnailRenderer?.getThumbnailUrl() ?: return null,
+                        endpoint = renderer.onTap.watchEndpoint,
                         explicit =
                             renderer.subtitleBadges?.find {
                                 it.musicInlineBadgeRenderer?.icon?.iconType == "MUSIC_EXPLICIT_BADGE"
@@ -223,7 +224,7 @@ data class SearchSummaryPage(
                     ?.text
                     ?.runs
                     ?.splitBySeparator()
-                    ?: return null
+                    .orEmpty()
             val thirdLine =
                 renderer.flexColumns
                     .getOrNull(2)
@@ -235,8 +236,13 @@ data class SearchSummaryPage(
             val listRun = cleanSearchSummaryRuns(secondaryLine + thirdLine)
             return when {
                 renderer.isSong -> {
+                    val endpoint = renderer.navigationEndpoint?.watchEndpoint
+                    val playEndpoint = renderer.overlay?.musicItemThumbnailOverlayRenderer?.content
+                        ?.musicPlayButtonRenderer?.playNavigationEndpoint?.watchEndpoint
+                    val videoId = renderer.playlistItemData?.videoId ?: endpoint?.videoId
+                        ?: playEndpoint?.videoId ?: return null
                     SongItem(
-                        id = renderer.playlistItemData?.videoId ?: renderer.navigationEndpoint?.watchEndpoint?.videoId ?: return null,
+                        id = videoId,
                         title =
                             renderer.flexColumns
                                 .firstOrNull()
@@ -257,13 +263,15 @@ data class SearchSummaryPage(
                                 id = it.navigationEndpoint?.browseEndpoint?.browseId!!
                             )
                         },
-                        duration =
-                            secondaryLine
-                                .lastOrNull()
-                                ?.firstOrNull()
-                                ?.text
-                                ?.parseTime(),
+                        duration = (secondaryLine + thirdLine).asReversed().firstNotNullOfOrNull { runs ->
+                            runs.firstOrNull()?.text?.parseTime()
+                        } ?: renderer.fixedColumns?.firstNotNullOfOrNull { column ->
+                            column.musicResponsiveListItemFlexColumnRenderer.text?.runs?.firstOrNull()?.text?.parseTime()
+                        },
                         thumbnail = renderer.thumbnail?.musicThumbnailRenderer?.getThumbnailUrl() ?: return null,
+                        endpoint = listOfNotNull(endpoint, playEndpoint)
+                            .filter { it.videoId == videoId }
+                            .maxByOrNull { if (it.watchEndpointMusicSupportedConfigs == null) 0 else 1 },
                         explicit =
                             renderer.badges?.find {
                                 it.musicInlineBadgeRenderer?.icon?.iconType == "MUSIC_EXPLICIT_BADGE"

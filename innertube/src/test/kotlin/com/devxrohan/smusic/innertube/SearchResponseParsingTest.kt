@@ -3,13 +3,18 @@ package com.devxrohan.smusic.innertube
 import com.devxrohan.smusic.innertube.models.AlbumItem
 import com.devxrohan.smusic.innertube.models.ArtistItem
 import com.devxrohan.smusic.innertube.models.MusicResponsiveListItemRenderer
+import com.devxrohan.smusic.innertube.models.NavigationEndpoint
 import com.devxrohan.smusic.innertube.models.SongItem
+import com.devxrohan.smusic.innertube.models.WatchEndpoint
+import com.devxrohan.smusic.innertube.models.filterVideo
 import com.devxrohan.smusic.innertube.models.getItems
 import com.devxrohan.smusic.innertube.models.response.GetSearchSuggestionsResponse
 import com.devxrohan.smusic.innertube.models.response.SearchResponse
 import com.devxrohan.smusic.innertube.pages.SearchSuggestionPage
+import com.devxrohan.smusic.innertube.pages.SearchPage
 import com.devxrohan.smusic.innertube.pages.SearchSummaryPage
 import kotlinx.serialization.json.Json
+import kotlinx.serialization.json.jsonArray
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertNull
 import org.junit.Test
@@ -53,6 +58,17 @@ class SearchResponseParsingTest {
         assertEquals("Fixture Artist", song.artists.single().name)
         assertEquals(222, song.duration)
         assertEquals("https://example.invalid/fixture-song.png", song.thumbnail)
+
+        val videoEndpoint = WatchEndpoint(
+            videoId = song.id,
+            watchEndpointMusicSupportedConfigs = WatchEndpoint.WatchEndpointMusicSupportedConfigs(
+                WatchEndpoint.WatchEndpointMusicSupportedConfigs.WatchEndpointMusicConfig("MUSIC_VIDEO_TYPE_OMV"),
+            ),
+        )
+        val videoRow = renderer.copy(navigationEndpoint = NavigationEndpoint(watchEndpoint = videoEndpoint))
+        val video = SearchPage.toYTItem(videoRow) as SongItem
+        assertEquals(videoEndpoint, video.endpoint)
+        assertEquals(emptyList<SongItem>(), listOf(video).filterVideo())
     }
 
     @Test
@@ -93,6 +109,25 @@ class SearchResponseParsingTest {
             assertEquals("Fixture Artist", album.artists?.single()?.name)
             assertEquals(2024, album.year)
         }
+    }
+
+    @Test
+    fun categoryResultsReadNestedRowsAndAppendedPages() {
+        val rows = json.parseToJsonElement(fixture("browse-items.json")).jsonArray
+        val response = """
+            {"onResponseReceivedActions":[{"appendContinuationItemsAction":{"continuationItems":[
+                {"musicResponsiveListItemRenderer":${rows[0]}},
+                {"musicResponsiveListItemRenderer":${rows[1]}},
+                {"continuationItemRenderer":{"continuationEndpoint":{"continuationCommand":{"token":"page-2"}}}}
+            ]}}]}
+        """.trimIndent()
+
+        val albums = SearchPage.parseFiltered(response, YouTube.SearchFilter.FILTER_ALBUM)
+        val artists = SearchPage.parseFiltered(response, YouTube.SearchFilter.FILTER_ARTIST)
+        assertEquals(listOf("MPRE_fixture_album"), albums.items.map { it.id })
+        assertEquals(listOf("UC_fixture_artist"), artists.items.map { it.id })
+        assertEquals("page-2", albums.continuation)
+        assertEquals("page-2", artists.continuation)
     }
 
     private fun fixture(name: String): String =

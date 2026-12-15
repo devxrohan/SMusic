@@ -178,17 +178,20 @@ def main():
     size = (OUTPUT / apk).stat().st_size / 1024**2
     title = f"SMusic v{version.replace('-beta.', ' Beta ')}"
     if data.get("subtitle"):
-        title += f" â€” {data['subtitle']}"
+        title += f" \u2014 {data['subtitle']}"
     release_assets = f"{repository}/releases/download/{quote(tag, safe='')}"
     showcase_url = f"https://raw.githubusercontent.com/{os.environ['GITHUB_REPOSITORY']}/{quote(tag, safe='')}/.github/release/showcases/{showcase}"
     artwork = f"![SMusic v{version} showcase]({showcase_url})" if mode == "publish" else f"![SMusic v{version} showcase](./{showcase})"
     blocks = [data["summary"], artwork]
     for key, heading in SECTIONS.items():
         if entries := data.get(key):
-            bullets = [f"- **{entry['title']}** â€” {entry['detail'].replace(chr(10), chr(10) + '  ')}"
-                       for entry in entries]
+            bullets = [
+                f"- **{entry['title']}**"
+                + (f" \u2014 {entry['detail']}" if entry["detail"] else "")
+                for entry in entries
+            ]
             blocks.append(f"### {heading}\n\n" + "\n".join(bullets))
-    download = f"### Download\n\n**[{apk}]({release_assets}/{apk})** Â· {size:.1f} MiB Â· Version code **{code}**"
+    download = f"### Download\n\n**[{apk}]({release_assets}/{apk})** \u00b7 {size:.1f} MiB \u00b7 Version code **{code}**"
     if channel == "beta":
         download += "\n\nTo receive future betas in the app, open **Check for updates** and enable **Beta Updates**."
     blocks += [download, f"[Full changelog]({repository}/compare/{quote(base, safe='')}...{quote(tag, safe='')})"]

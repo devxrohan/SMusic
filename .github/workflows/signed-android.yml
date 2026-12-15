@@ -12,7 +12,7 @@ on:
         description: Must match the versionName in app/build.gradle.kts.
         type: choice
         options: [beta, stable]
-        default: beta
+        default: stable
 
 permissions:
   contents: read
@@ -33,6 +33,15 @@ jobs:
         with:
           persist-credentials: false
           fetch-depth: 0
+      - name: Check Copilot release-note configuration
+        if: inputs.mode == 'publish'
+        env:
+          COPILOT_GITHUB_TOKEN: ${{ secrets.SMUSIC_COPILOT_TOKEN }}
+        run: |
+          if [[ -z "$COPILOT_GITHUB_TOKEN" ]]; then
+            echo "::error::Set the SMUSIC_COPILOT_TOKEN Actions secret to publish with Copilot release notes."
+            exit 1
+          fi
       - uses: actions/setup-java@b6effb05e454b25005698d916606bdc6ffcbf961 # v5
         with:
           distribution: temurin
@@ -96,18 +105,25 @@ jobs:
       - name: Remove local signing files
         if: always()
         run: rm -f -- "$RUNNER_TEMP/smusic-release.jks" keystore.properties local.properties app/google-services.json
+      - uses: actions/setup-node@49933ea5288caeca8642d1e84afbd3f7d6820020 # v4
+        with:
+          node-version: '24'
+      - name: Install release-note generator
+        run: npm install --global @github/copilot@1.0.127
       - name: Prepare notes and showcase
         id: release
         env:
           GH_TOKEN: ${{ github.token }}
+          COPILOT_GITHUB_TOKEN: ${{ secrets.SMUSIC_COPILOT_TOKEN }}
           RELEASE_MODE: ${{ inputs.mode }}
           RELEASE_CHANNEL: ${{ inputs.channel }}
         run: |
           set -euo pipefail
           python3 -m venv "$RUNNER_TEMP/smusic-release-tools"
-          "$RUNNER_TEMP/smusic-release-tools/bin/pip" install --only-binary=:all: Pillow==13.0.0
+          "$RUNNER_TEMP/smusic-release-tools/bin/pip" install --only-binary=:all: Pillow==12.2.0
           gh api --paginate --slurp "repos/$GITHUB_REPOSITORY/releases?per_page=100" > "$RUNNER_TEMP/releases.json"
           "$RUNNER_TEMP/smusic-release-tools/bin/python" .github/release/prepare.py "$RUNNER_TEMP/releases.json"
+          (cd dist && sha256sum -- *.png >> SHA256SUMS.txt)
       - uses: actions/upload-artifact@b7c566a772e6b6bfb58ed0dc250532a479d7789f # v6
         with:
           name: SMusic-signed-release
@@ -122,32 +138,61 @@ jobs:
     permissions:
       contents: write
     steps:
+      - uses: actions/checkout@d23441a48e516b6c34aea4fa41551a30e30af803 # v6
+        with:
+          persist-credentials: false
       - uses: actions/download-artifact@018cc2cf5baa6db3ef3c5f8a56943fffe632ef53 # v6
         with:
           name: SMusic-signed-release
           path: dist
       - name: Publish the verified release
+        shell: bash
         env:
           GH_TOKEN: ${{ github.token }}
           RELEASE_TAG: ${{ needs.build.outputs.tag }}
           RELEASE_CHANNEL: ${{ inputs.channel }}
         run: |
           set -euo pipefail
-          cd dist
-          sha256sum --check SHA256SUMS.txt
-          remote_tag="$(git ls-remote "https://github.com/$GITHUB_REPOSITORY.git" "refs/tags/$RELEASE_TAG")"
-          if [[ -n "$remote_tag" ]]; then
-            echo "The release tag already exists: $RELEASE_TAG"
+          (cd dist && sha256sum --check SHA256SUMS.txt)
+          shopt -s nullglob
+          apks=(dist/*.apk)
+          banners=(dist/*.png)
+          [[ "${#apks[@]}" == 1 && "${#banners[@]}" == 1 ]]
+          banner="$(basename "${banners[0]}")"
+          [[ "$banner" == single.png || "$banner" == dual.png ]]
+          [[ "$(git rev-parse HEAD)" == "$GITHUB_SHA" ]]
+          if gh release view "$RELEASE_TAG" --repo "$GITHUB_REPOSITORY" --json id >/dev/null 2>&1; then
+            echo "The release already exists: $RELEASE_TAG"
             exit 1
           fi
+
+          # The tag contains the verified source plus its banner. Main gets no generated commits.
+          showcase=".github/release/showcases/$banner"
+          mkdir -p -- "$(dirname "$showcase")"
+          cp -- "${banners[0]}" "$showcase"
+          git add -f -- "$showcase"
+          tree="$(git write-tree)"
+          git config user.name 'github-actions[bot]'
+          git config user.email '41898282+github-actions[bot]@users.noreply.github.com'
+          ref="refs/tags/$RELEASE_TAG"
+          if [[ -n "$(git ls-remote origin "$ref")" ]]; then
+            git fetch --no-tags origin "$ref"
+            [[ "$(git rev-parse 'FETCH_HEAD^')" == "$GITHUB_SHA" ]]
+            [[ "$(git rev-parse 'FETCH_HEAD^{tree}')" == "$tree" ]]
+          else
+            target="$(git commit-tree "$tree" -p "$GITHUB_SHA" -m "Release showcase for $RELEASE_TAG")"
+            gh auth setup-git --hostname github.com
+            git push origin "$target:$ref"
+          fi
+
           flags=(--latest)
           if [[ "$RELEASE_CHANNEL" == beta ]]; then
             flags=(--prerelease --latest=false)
           fi
-          gh release create "$RELEASE_TAG" ./*.apk ./*.png SHA256SUMS.txt \
-            --repo "$GITHUB_REPOSITORY" --target "$GITHUB_SHA" \
-            --title "$(cat TITLE.txt)" --notes-file RELEASE_NOTES.md "${flags[@]}"
+          gh release create "$RELEASE_TAG" "${apks[0]}" --verify-tag \
+            --repo "$GITHUB_REPOSITORY" --title "$(cat dist/TITLE.txt)" \
+            --notes-file dist/RELEASE_NOTES.md "${flags[@]}"
           gh release view "$RELEASE_TAG" --repo "$GITHUB_REPOSITORY" --json url,isDraft,isPrerelease,assets |
-            jq -er --arg channel "$RELEASE_CHANNEL" '
-              select(.isDraft == false and .isPrerelease == ($channel == "beta") and (.assets | length) == 3)
-              | .url'
+            jq -er --arg channel "$RELEASE_CHANNEL" --arg apk "$(basename "${apks[0]}")" '
+              select(.isDraft == false and .isPrerelease == ($channel == "beta")
+                and ([.assets[].name] == [$apk])) | .url'

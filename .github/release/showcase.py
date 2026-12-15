@@ -1,35 +1,76 @@
-"""Render SMusic release artwork using the checked-in logo and player screenshot."""
+"""Update the version label on one of the two original release banners."""
 
+from hashlib import sha256
 from pathlib import Path
 
-from PIL import Image, ImageDraw, ImageFont, ImageOps
+from PIL import Image, ImageDraw, ImageFont
 
 
-def render_showcase(version, output):
-    width, height = 1600, 900
-    image = Image.new("RGB", (width, height))
+TEMPLATES = Path(__file__).with_name("templates")
+# Existing version bounds (with padding), label font size, and baseline.
+LAYOUTS = {
+    "single": ((936, 131, 1060, 170), 38, 164),
+    "dual": ((1139, 149, 1264, 195), 45, 187),
+}
+FONTS = (
+    "/usr/share/fonts/truetype/dejavu/DejaVuSans-Bold.ttf",
+    "DejaVuSans-Bold.ttf",
+    "arialbd.ttf",
+)
+
+
+def font(size):
+    for name in FONTS:
+        try:
+            return ImageFont.truetype(name, size)
+        except OSError:
+            continue
+    raise RuntimeError("No bold font available for the showcase label.")
+
+
+def choose_layout(tag, releases):
+    """Alternate from the last published banner; use a stable choice on first use."""
+    for release in releases:
+        if release.get("draft") or release["tag_name"] == tag:
+            continue
+        body = release.get("body") or ""
+        for variant in LAYOUTS:
+            if f"/release/showcases/{variant}.png)" in body:
+                return "dual" if variant == "single" else "single"
+    return tuple(LAYOUTS)[sha256(tag.encode()).digest()[0] % len(LAYOUTS)]
+
+
+def clear_old_label(image, bounds):
+    # Interpolate the original gradient between the untouched edges of each row.
+    left, top, right, bottom = bounds
+    pixels = image.load()
+    for y in range(top, bottom):
+        start = pixels[left - 1, y]
+        end = pixels[right, y]
+        for x in range(left, right):
+            fraction = (x - left + 1) / (right - left + 1)
+            pixels[x, y] = tuple(round(a + (b - a) * fraction) for a, b in zip(start, end))
+
+
+def render_showcase(version, variant, output):
+    with Image.open(TEMPLATES / f"{variant}.png") as original:
+        image = original.convert("RGB")
+        profile = original.info.get("icc_profile")
+    bounds, size, baseline = LAYOUTS[variant]
+    clear_old_label(image, bounds)
     draw = ImageDraw.Draw(image)
-    for y in range(height):
-        progress = y / (height - 1)
-        color = tuple(round(a + (b - a) * progress) for a, b in zip((86, 44, 71), (25, 19, 31)))
-        draw.line((0, y, width, y), fill=color)
-
-    logo = Image.open("app/src/main/res/drawable/smusic_logo.png").convert("RGBA")
-    logo.thumbnail((138, 138), Image.Resampling.LANCZOS)
-    image.paste(logo, (115, 155), logo)
-    bold = Path("/usr/share/fonts/truetype/dejavu/DejaVuSans-Bold.ttf")
-    if not bold.exists():
-        bold = "arialbd.ttf"
-    draw.text((107, 327), "SMusic", font=ImageFont.truetype(str(bold), 120), fill="#fff7fb")
-    number, _, beta = version.partition("-beta.")
-    draw.text((115, 489), f"v{number}", font=ImageFont.truetype(str(bold), 75), fill="#f3bad8")
+    stable, _, beta = version.partition("-beta.")
+    label = f"v{stable}"
+    label_font = font(size)
+    x = bounds[0] + 3
+    draw.text((x, baseline), label, font=label_font, fill="#0c090b", anchor="ls")
     if beta:
-        draw.rounded_rectangle((116, 619, 308, 670), 25, fill="#f3bad8")
-        draw.text((212, 645), f"BETA {beta}", anchor="mm", font=ImageFont.truetype(str(bold), 24), fill="#351d2e")
-    screenshot = Image.open("docs/screenshots/now-playing.jpg").convert("RGB")
-    screen = ImageOps.fit(screenshot, (340, 742), centering=(0.5, 0.5))
-    mask = Image.new("L", screen.size)
-    ImageDraw.Draw(mask).rounded_rectangle((0, 0, 339, 741), 32, fill=255)
-    draw.rounded_rectangle((1026, 65, 1390, 831), 46, fill="#130e16", outline="#ba8da6", width=2)
-    image.paste(screen, (1038, 77), mask)
-    image.save(output, optimize=True)
+        badge_font = font(round(size * 0.47))
+        badge = f"BETA {beta}"
+        left = x + round(draw.textlength(label, font=label_font)) + 19
+        height = round(size * 0.95)
+        top = baseline - round(size * 0.86)
+        width = round(draw.textlength(badge, font=badge_font)) + 26
+        draw.rounded_rectangle((left, top, left + width, top + height), height // 2, fill="#bb1816")
+        draw.text((left + width / 2, top + height / 2), badge, font=badge_font, fill="white", anchor="mm")
+    image.save(output, optimize=True, icc_profile=profile)

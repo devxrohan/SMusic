@@ -77,7 +77,7 @@ import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.alpha
 import androidx.compose.ui.draw.blur
 import androidx.compose.ui.draw.clip
-import androidx.compose.ui.draw.rotate
+import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.ui.draw.scale
 import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.geometry.Size
@@ -568,20 +568,6 @@ fun BottomSheetPlayer(
     val playPauseShape = remember(playPauseShapeState.value) {
         getPlayPauseShape(playPauseShapeState.value)
     }
-
-    val infiniteTransition = rememberInfiniteTransition(label = "play_pause_rotation")
-    val playPauseRotation by infiniteTransition.animateFloat(
-        initialValue = 0f,
-        targetValue = 360f,
-        animationSpec = infiniteRepeatable(
-            animation = tween(
-                durationMillis = 9000, // 9 seconds for a full rotation
-                easing = LinearEasing
-            ),
-            repeatMode = RepeatMode.Restart
-        ),
-        label = "rotation"
-    )
 
     // Forma dinámica: cuando está reproduciendo usa la forma seleccionada
     // Cuando está en pausa usa Square
@@ -1243,12 +1229,24 @@ fun BottomSheetPlayer(
 
                 Spacer(Modifier.width(8.dp))
 
+                val playPauseRotation = if (isPlaying && progressUiActive) {
+                    rememberInfiniteTransition(label = "play_pause_rotation").animateFloat(
+                        initialValue = 0f,
+                        targetValue = 360f,
+                        animationSpec = infiniteRepeatable(
+                            animation = tween(durationMillis = 9000, easing = LinearEasing),
+                            repeatMode = RepeatMode.Restart,
+                        ),
+                        label = "rotation",
+                    )
+                } else null
+
                 Box(
                     modifier =
                         Modifier
                             .size(85.dp)
                             .scale(playScale)
-                            .rotate(if (isPlaying) playPauseRotation else 0f)
+                            .graphicsLayer { rotationZ = playPauseRotation?.value ?: 0f }
                             .clip(currentPlayPauseShape.toShape())
                             .background(textButtonColor)
                             .clickable {
@@ -1280,7 +1278,7 @@ fun BottomSheetPlayer(
                             Modifier
                                 .align(Alignment.Center)
                                 .size(36.dp)
-                                .rotate(if (isPlaying) -playPauseRotation else 0f),
+                                .graphicsLayer { rotationZ = -(playPauseRotation?.value ?: 0f) },
                     )
                 }
 

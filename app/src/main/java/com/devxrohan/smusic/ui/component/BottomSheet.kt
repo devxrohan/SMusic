@@ -23,11 +23,11 @@ import androidx.compose.foundation.layout.offset
 import androidx.compose.foundation.layout.wrapContentHeight
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.Stable
 import androidx.compose.runtime.derivedStateOf
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableIntStateOf
-import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.rememberCoroutineScope
 import androidx.compose.runtime.saveable.rememberSaveable
@@ -73,6 +73,8 @@ fun BottomSheet(
     collapsedContent: @Composable BoxScope.() -> Unit,
     content: @Composable BoxScope.() -> Unit,
 ) {
+    if (state.isHidden) return
+
     Box(
         modifier = modifier
             .graphicsLayer {
@@ -127,7 +129,7 @@ fun BottomSheet(
             BackHandler(onBack = state::collapseSoft)
         }
 
-        if (!state.isCollapsed) {
+        if (state.isAboveCollapsed) {
             BoxWithConstraints(
                 modifier = Modifier
                     .fillMaxSize()
@@ -208,8 +210,13 @@ class BottomSheetState(
         value == animatable.upperBound
     }
 
+    internal val isHidden by derivedStateOf { value <= 0.dp }
+    internal val isAboveCollapsed by derivedStateOf { value > collapsedBound }
+
     val progress by derivedStateOf {
-        1f - (animatable.upperBound!! - animatable.value) / (animatable.upperBound!! - collapsedBound)
+        val travel = expandedBound - collapsedBound
+        if (travel > 0.dp) (value - collapsedBound) / travel
+        else if (isExpandedOrExpanding) 1f else 0f
     }
 
     private fun updateAnchor(anchor: Int) {
@@ -369,26 +376,20 @@ fun rememberBottomSheetState(
     var previousAnchor by rememberSaveable {
         mutableIntStateOf(initialAnchor)
     }
-    val animatable = remember {
-        Animatable(0.dp, Dp.VectorConverter)
+    val lowerBound = dismissedBound.coerceAtMost(expandedBound)
+    val peekBound = collapsedBound.coerceIn(lowerBound, expandedBound)
+    fun anchorPosition(anchor: Int): Dp = when (anchor) {
+        expandedAnchor -> expandedBound
+        collapsedAnchor -> peekBound
+        dismissedAnchor -> lowerBound
+        else -> error("Unknown BottomSheet anchor")
     }
-    // Reconcile changing layout anchors without resetting the active sheet state.
-    var hasPositioned by remember { mutableStateOf(false) }
 
-    return remember(dismissedBound, expandedBound, collapsedBound, coroutineScope) {
-        animatable.updateBounds(dismissedBound.coerceAtMost(expandedBound), expandedBound)
-        if (!hasPositioned) {
-            hasPositioned = true
-            val initialValue = when (previousAnchor) {
-                expandedAnchor -> expandedBound
-                collapsedAnchor -> collapsedBound
-                dismissedAnchor -> dismissedBound
-                else -> error("Unknown BottomSheet anchor")
-            }
-            coroutineScope.launch(start = CoroutineStart.UNDISPATCHED) {
-                animatable.animateTo(initialValue, NavigationBarAnimationSpec)
-            }
-        }
+    val animatable = remember {
+        Animatable(anchorPosition(previousAnchor), Dp.VectorConverter)
+    }
+    val state = remember(lowerBound, expandedBound, peekBound, density, coroutineScope) {
+        animatable.updateBounds(lowerBound, expandedBound)
 
         BottomSheetState(
             draggableState = DraggableState { delta ->
@@ -399,10 +400,17 @@ fun rememberBottomSheetState(
             onAnchorChanged = { previousAnchor = it },
             coroutineScope = coroutineScope,
             animatable = animatable,
-            collapsedBound = collapsedBound,
+            collapsedBound = peekBound,
             initialAnchor = previousAnchor,
         )
     }
+    LaunchedEffect(state) {
+        val position = anchorPosition(state.targetAnchor)
+        if (animatable.value != position) {
+            animatable.animateTo(position, NavigationBarAnimationSpec)
+        }
+    }
+    return state
 }
 
 @Composable

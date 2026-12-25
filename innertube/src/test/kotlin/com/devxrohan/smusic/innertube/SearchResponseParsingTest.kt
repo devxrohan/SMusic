@@ -72,6 +72,32 @@ class SearchResponseParsingTest {
     }
 
     @Test
+    fun searchRowsPreserveSplitTitlesAndUnlinkedArtistCredits() {
+        val renderer = json.decodeFromString<MusicResponsiveListItemRenderer>(
+            """{
+                "playlistItemData":{"videoId":"fixture0001"},
+                "thumbnail":{"musicThumbnailRenderer":{"thumbnail":{"thumbnails":[
+                    {"url":"https://example.invalid/track.png","width":120,"height":120}
+                ]}}},
+                "flexColumns":[
+                    {"musicResponsiveListItemFlexColumnRenderer":{"text":{"runs":[
+                        {"text":"Fixture "},{"text":"Song"}
+                    ]}}},
+                    {"musicResponsiveListItemFlexColumnRenderer":{"text":{"runs":[
+                        {"text":"Unlinked Artist"},{"text":" \u2022 "},
+                        {"text":"Fixture Album","navigationEndpoint":{"browseEndpoint":{"browseId":"MPRE_fixture"}}},
+                        {"text":" \u2022 "},{"text":"3:42"}
+                    ]}}}
+                ]
+            }"""
+        )
+        val song = SearchPage.toYTItem(renderer) as SongItem
+        assertEquals("Fixture Song", song.title)
+        assertEquals("Unlinked Artist", song.artists.single().name)
+        assertEquals("Fixture Album", song.album?.name)
+    }
+
+    @Test
     fun incompleteSongsAreRejectedByBothSearchMappers() {
         val response = json.decodeFromString<GetSearchSuggestionsResponse>(fixture("suggestions.json"))
         val renderer = response.contents.orEmpty()

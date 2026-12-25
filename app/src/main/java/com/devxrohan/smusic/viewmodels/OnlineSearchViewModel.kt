@@ -20,8 +20,6 @@ import com.devxrohan.smusic.constants.MusicProviderKey
 import com.devxrohan.smusic.jiosaavn.JioSaavnApi
 import com.devxrohan.smusic.innertube.YouTube
 import com.devxrohan.smusic.innertube.models.SongItem
-import com.devxrohan.smusic.innertube.models.YTItem
-import com.devxrohan.smusic.innertube.models.filterVideo
 import com.devxrohan.smusic.innertube.pages.SearchSummary
 import com.devxrohan.smusic.innertube.pages.SearchSummaryPage
 import com.devxrohan.smusic.models.ItemsPage
@@ -73,7 +71,7 @@ constructor(
                 val loaded = requestWithinTimeout {
                     if (selectedFilter == null) {
                         summaryPage = if (musicProvider == "JIOSAAVN") {
-                            val songs = rankSongs(JioSaavnApi.searchSongs(query).getOrThrow().visibleSearchItems(context))
+                            val songs = JioSaavnApi.searchSongs(query).getOrThrow().visibleSearchItems(context).distinctBy { it.id }
                             SearchSummaryPage(
                                 if (songs.isEmpty()) emptyList()
                                 else listOf(SearchSummary(context.getString(R.string.songs), songs)),
@@ -82,7 +80,7 @@ constructor(
                             prepareSummary(YouTube.searchSummary(query).getOrThrow())
                         }
                     } else if (musicProvider == "JIOSAAVN" && selectedFilter == YouTube.SearchFilter.FILTER_SONG) {
-                        val songs = rankSongs(JioSaavnApi.searchSongs(query).getOrThrow().visibleSearchItems(context))
+                        val songs = JioSaavnApi.searchSongs(query).getOrThrow().visibleSearchItems(context).distinctBy { it.id }
                         viewStateMap[key] = ItemsPage(songs, null)
                     } else {
                         loadFirstPage(selectedFilter)
@@ -128,7 +126,7 @@ constructor(
         val visible = result.items.distinctBy { it.id }.visibleSearchItems(context)
         currentCoroutineContext().ensureActive()
         return ItemsPage(
-            if (filter == YouTube.SearchFilter.FILTER_SONG) rankSongs(visible) else visible,
+            visible,
             result.continuation,
         ).also { viewStateMap[filter.value] = it }
     }
@@ -136,7 +134,7 @@ constructor(
     private suspend fun prepareSummary(page: SearchSummaryPage): SearchSummaryPage {
         val songFilter = YouTube.SearchFilter.FILTER_SONG
         val sections = page.summaries.mapNotNull { section ->
-            val items = section.items.filterVideo().visibleSearchItems(context)
+            val items = section.items.visibleSearchItems(context)
             section.copy(items = items).takeIf { items.isNotEmpty() }
         }
         val items = sections.flatMap { it.items }
@@ -151,19 +149,13 @@ constructor(
 
         val songs = requestWithinTimeout(timeoutMillis = 4_000, retryTransient = false) { loadFirstPage(songFilter) }
             ?.items.orEmpty().filterIsInstance<SongItem>()
-        val exactSongs = RecordingSearch.rankMatches(query, songs.filterVideo())
+        val exactSongs = RecordingSearch.rankMatches(query, songs)
         val fallback = exactSongs.ifEmpty {
-            if (sections.isEmpty()) songs.filterVideo() else emptyList()
+            if (sections.isEmpty()) songs else emptyList()
         }
         return page.copy(summaries = if (fallback.isEmpty()) sections else {
             listOf(SearchSummary(title = context.getString(R.string.songs), items = fallback)) + sections
         })
-    }
-
-    private fun rankSongs(items: List<YTItem>): List<YTItem> {
-        val songs = items.filterIsInstance<SongItem>().filterVideo()
-        val matches = RecordingSearch.rankMatches(query, songs)
-        return (matches + songs).distinctBy { it.id }
     }
 
     fun loadMore() {
@@ -178,9 +170,8 @@ constructor(
                 val page = requestWithinTimeout {
                     val result = YouTube.searchContinuation(continuation, selectedFilter).getOrThrow()
                     val visible = result.items.visibleSearchItems(context)
-                    val next = if (filter == YouTube.SearchFilter.FILTER_SONG.value) rankSongs(visible) else visible
                     ItemsPage(
-                        (viewState.items + next).distinctBy { it.id },
+                        (viewState.items + visible).distinctBy { it.id },
                         result.continuation?.takeUnless { it == continuation },
                     )
                 }

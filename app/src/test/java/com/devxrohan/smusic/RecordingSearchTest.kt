@@ -42,7 +42,7 @@ class RecordingSearchTest {
 
         assertEquals(listOf(original), RecordingSearch.rankMatches("Chezile - Beanie", candidates))
         assertEquals(listOf(slowed), RecordingSearch.rankMatches("Beanie Chezile slowed", candidates))
-        assertEquals(listOf(original, wrongArtist), RecordingSearch.rankMatches("Beanie", candidates))
+        assertEquals(listOf(wrongArtist, original), RecordingSearch.rankMatches("Beanie", candidates))
         assertNull(RecordingSearch.bestMatch("Beanie Chezile live radio", candidates))
     }
 
@@ -52,6 +52,13 @@ class RecordingSearchTest {
         val different = song("different", "Talk", artist = "Someone Else")
 
         assertEquals(exact, RecordingSearch.bestMatch("Talk Talk", listOf(different, exact)))
+    }
+
+    @Test
+    fun keepsProviderOrderWhenDifferentArtistsShareAnExactTitle() {
+        val providerFirst = song("first", "Beanie", artist = "Another Artist")
+        assertEquals(providerFirst, RecordingSearch.bestMatch("Beanie", listOf(providerFirst, original)))
+        assertEquals(original, RecordingSearch.bestMatch("Beanie Chezile", listOf(providerFirst, original)))
     }
 
     private fun song(id: String, title: String, artist: String = "Chezile", album: Album? = null) =

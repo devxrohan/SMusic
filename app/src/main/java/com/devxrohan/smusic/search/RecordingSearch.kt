@@ -78,7 +78,7 @@ internal object RecordingSearch {
                 scoreTitle(withoutArtist, title, base, actual)?.plus(40)
             }.maxOrNull()
             val score = maxOf(titleScore ?: 0, artistScore ?: 0)
-            if (score == 0) null else track to (score + if (track.album != null) 4 else 0)
+            if (score == 0) null else track to score
         }.sortedByDescending { it.second }.map { it.first }.distinctBy { it.id }
     }
 

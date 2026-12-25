@@ -355,7 +355,7 @@ fun OnlineSearchResult(
 
     Box(modifier = Modifier.weight(1f)) {
 
-    LaunchedEffect(lazyListState) {
+    LaunchedEffect(lazyListState, searchFilter) {
         snapshotFlow {
             val key = searchFilter?.value
             val markerVisible = lazyListState.layoutInfo.visibleItemsInfo.any { it.key == "loading" }

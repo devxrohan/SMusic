@@ -265,16 +265,21 @@ object YouTube {
             val response = innerTube.search(WEB_REMIX, query, filter.value).body<SearchResponse>()
             val sections = response.contents?.tabbedSearchResultsRenderer?.tabs?.firstOrNull()
                 ?.tabRenderer?.content?.sectionListRenderer?.contents.orEmpty()
+            val primaryShelf = sections.asReversed().firstNotNullOfOrNull { section ->
+                val shelf = section.musicShelfRenderer ?: return@firstNotNullOfOrNull null
+                val items = shelf.contents.orEmpty().getItems().mapNotNull(SearchPage::toYTItem)
+                    .filterIsInstance<SongItem>().distinctBy { it.id }
+                if (items.isEmpty()) null else SearchResult(items, shelf.contents?.getContinuation())
+            }
+            if (primaryShelf != null) return@runCatching primaryShelf
             return@runCatching SearchResult(
                 items = sections.flatMap { section ->
-                    val shelfItems = section.musicShelfRenderer?.contents?.getItems().orEmpty()
-                    val sectionItems = section.itemSectionRenderer?.contents.orEmpty()
+                    section.itemSectionRenderer?.contents.orEmpty()
                         .mapNotNull { it.musicResponsiveListItemRenderer }
-                    (shelfItems + sectionItems).mapNotNull(SearchPage::toYTItem)
+                        .mapNotNull(SearchPage::toYTItem)
+                        .filterIsInstance<SongItem>()
                 }.distinctBy { it.id },
-                continuation = sections.asReversed().firstNotNullOfOrNull {
-                    it.musicShelfRenderer?.contents?.getContinuation()
-                },
+                continuation = null,
             )
         }
         SearchPage.parseFiltered(

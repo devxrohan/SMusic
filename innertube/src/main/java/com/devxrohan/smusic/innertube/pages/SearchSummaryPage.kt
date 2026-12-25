@@ -77,11 +77,6 @@ data class SearchSummaryPage(
             if (text in typeNames) {
                 return runsList.drop(1)
             }
-            val secondElement = runsList.getOrNull(1)
-            val secondHasEndpoint = secondElement?.any { it.navigationEndpoint != null } == true
-            if (runsList.size >= 3 && secondHasEndpoint) {
-                return runsList.drop(1)
-            }
             return runsList
         }
 
@@ -94,8 +89,8 @@ data class SearchSummaryPage(
                         id = renderer.onTap.watchEndpoint.videoId ?: return null,
                         title =
                             renderer.title.runs
-                                ?.firstOrNull()
-                                ?.text ?: return null,
+                                ?.joinToString("") { it.text }
+                                ?.takeIf(String::isNotBlank) ?: return null,
                         artists =
                             cleanedSubtitle.getOrNull(0)?.oddElements()?.map {
                                 Artist(
@@ -249,8 +244,8 @@ data class SearchSummaryPage(
                                 ?.musicResponsiveListItemFlexColumnRenderer
                                 ?.text
                                 ?.runs
-                                ?.firstOrNull()
-                                ?.text ?: return null,
+                                ?.joinToString("") { it.text }
+                                ?.takeIf(String::isNotBlank) ?: return null,
                         artists = listRun.getOrNull(0)?.oddElements()?.map {
                             Artist(
                                 name = it.text,

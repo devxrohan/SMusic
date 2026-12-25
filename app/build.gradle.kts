@@ -50,8 +50,8 @@ android {
         applicationId = "com.devxrohan.smusic"
         minSdk = 24
         targetSdk = 35
-        versionCode = providers.gradleProperty("smusicTestVersionCode").orNull?.toInt() ?: 12
-        versionName = providers.gradleProperty("smusicTestVersionName").orNull ?: "2.4.0"
+        versionCode = providers.gradleProperty("smusicTestVersionCode").orNull?.toInt() ?: 13
+        versionName = providers.gradleProperty("smusicTestVersionName").orNull ?: "2.4.1-beta.1"
         testInstrumentationRunner = "androidx.test.runner.AndroidJUnitRunner"
         buildConfigField("String", "GOOGLE_API_KEY", googleApiKey.asBuildConfigString())
         buildConfigField("String", "STATS_API_KEY", statsApiKey.asBuildConfigString())
